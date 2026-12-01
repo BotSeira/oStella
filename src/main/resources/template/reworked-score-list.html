@@ -588,7 +588,7 @@
         </div>
         <div style="display: grid;">
             <span class="acc-number"
-                  th:text="${Osu.formatAccuracy(score.accuracy)} + ' ' + ${score.combo} + 'x'">100.00% 456x</span>
+                  th:text="${Osu.formatAccuracy(score.accuracy / 100)} + ' ' + ${score.combo} + 'x'">100.00% 456x</span>
             <div class="hit-stat" th:text="${Scores.getHitResultString(score)}">
                 456 / 132 / 12 / 34
             </div>
