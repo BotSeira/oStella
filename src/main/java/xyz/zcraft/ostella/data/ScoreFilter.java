@@ -13,6 +13,7 @@ import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
 import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.data.replay.OsuReplay;
 import xyz.zcraft.osu.parser.data.replay.ReplayAnalyze;
+import xyz.zcraft.osu.parser.util.UrEstimator;
 
 import java.nio.file.Path;
 import java.util.*;
@@ -390,25 +391,35 @@ public final class ScoreFilter {
             return false;
         }
         if (field == Field.MODS) return compareMods(score.getMods());
-        if (field == Field.UR && !replayPresent(score)) {
-            if (counter != null) {
-                counter.getFilteredForNoReplay().getAndIncrement();
-            }
-            return false;
-        }
+
+        // Now we estimate UR from score statistics.
+//        if (field == Field.UR && !replayPresent(score)) {
+//            if (counter != null) {
+//                counter.getFilteredForNoReplay().getAndIncrement();
+//            }
+//            return false;
+//        }
 
         BeatmapExtended beatmap = score.getBeatmap();
         Beatmapset beatmapset = score.getBeatmapset();
         DiffSpec diffSpec = null;
         BeatmapPatternAnalysis beatmapAnalysis = null;
         ReplayAnalyze analyze = null;
+        Double ur = null;
+        boolean estimatedUr = false;
 
         if (field == Field.LENGTH || field == Field.STAR || field == Field.TYPE || field == Field.UR) {
             try {
                 final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(beatmap.getId()));
                 if (field == Field.UR) {
-                    final OsuReplay osuReplay = ReplayParser.parseReplay(replayProvider.apply(score.getId()));
-                    analyze = ReplayAnalyzer.analyze(osuBeatmap, osuReplay);
+                    if (replayPresent(score)) {
+                        final OsuReplay osuReplay = ReplayParser.parseReplay(replayProvider.apply(score.getId()));
+                        analyze = ReplayAnalyzer.analyze(osuBeatmap, osuReplay);
+                        ur = analyze.unstableRate();
+                    } else {
+                        ur = UrEstimator.estimateUr(score);
+                        estimatedUr = true;
+                    }
                 } else if (field == Field.TYPE) {
                     beatmapAnalysis = BeatmapPatternAnalyzer.analyze(osuBeatmap, BeatmapAnalyzer.calculateDifficulty(score));
                 } else {
@@ -446,7 +457,7 @@ public final class ScoreFilter {
                     && compare(beatmap.getBpm() * ModSettings.clockRate(score.getMods()));
             case MISS -> score.getStatistics() != null && compare(score.getStatistics().getOrDefault("miss", 0L));
             case SCORE -> score.getTotalScore() != null && compare(score.getTotalScore());
-            case UR -> analyze != null && compare(analyze.unstableRate());
+            case UR -> ur != null && compare(ur);
             case RANK -> compareRank(score.getRank());
             case ANY -> compareText(allMetadataText(score, beatmap, beatmapset));
             case TITLE -> beatmapset != null
@@ -473,7 +484,7 @@ public final class ScoreFilter {
         if (matched && entry != null) {
             String extra = null;
             if (field == Field.UR) {
-                extra = "UR: %.2f".formatted(analyze.unstableRate());
+                extra = "UR: %.2f".formatted(ur) + (estimatedUr ? "*" : "");
             } else if (field == Field.TYPE) {
                 var primary = beatmapAnalysis.primaryType();
                 extra = "%s: %d%%".formatted(primary.type().name(), (int) primary.percentage());
