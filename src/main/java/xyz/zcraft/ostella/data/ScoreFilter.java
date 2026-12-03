@@ -416,9 +416,11 @@ public final class ScoreFilter {
                         final OsuReplay osuReplay = ReplayParser.parseReplay(replayProvider.apply(score.getId()));
                         analyze = ReplayAnalyzer.analyze(osuBeatmap, osuReplay);
                         ur = analyze.unstableRate();
+                        estimatedUr = false;
                     } else {
                         ur = UrEstimator.estimateUr(score);
                         estimatedUr = true;
+                        counter.getNoReplay().getAndIncrement();
                     }
                 } else if (field == Field.TYPE) {
                     beatmapAnalysis = BeatmapPatternAnalyzer.analyze(osuBeatmap, BeatmapAnalyzer.calculateDifficulty(score));
@@ -427,8 +429,10 @@ public final class ScoreFilter {
                 }
             } catch (Exception e) {
                 LOG.error("Failed to get necessary files for score filter", e);
+                ur = UrEstimator.estimateUr(score);
+                estimatedUr = true;
                 if (counter != null) {
-                    counter.getFilteredForError().getAndIncrement();
+                    counter.getError().getAndIncrement();
                 }
             }
         }
@@ -729,7 +733,7 @@ public final class ScoreFilter {
 
     @Getter
     public static class FilterStatusCounter {
-        private final AtomicInteger filteredForNoReplay = new AtomicInteger(0);
-        private final AtomicInteger filteredForError = new AtomicInteger(0);
+        private final AtomicInteger noReplay = new AtomicInteger(0);
+        private final AtomicInteger error = new AtomicInteger(0);
     }
 }

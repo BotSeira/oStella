@@ -158,10 +158,10 @@ public class UserController {
             throw new ApiException(ErrorCode.NO_SCORE_FOUND, "No scores matched the filters");
         }
         var notes = new StringJoiner(" ");
-        if (counter.getFilteredForError().get() > 0)
-            notes.add(counter.getFilteredForError().get() + " filtered due to error.");
-        if (counter.getFilteredForNoReplay().get() > 0)
-            notes.add(counter.getFilteredForNoReplay().get() + " filtered for no replay.");
+        if (counter.getError().get() > 0)
+            notes.add(counter.getError().get() + " estimated due to error.");
+        if (counter.getNoReplay().get() > 0)
+            notes.add(counter.getNoReplay().get() + " estimated for no replay.");
         if (notes.length() > 0)
             extraTitle = extraTitle == null || extraTitle.isEmpty() ? notes.toString() : extraTitle + " | " + notes;
         return new FilteredScores(entries, filterLabels(filters), extraTitle);
