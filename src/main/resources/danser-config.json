@@ -38,6 +38,13 @@
       }
     }
   },
+  "Skin": {
+    "CurrentSkin": "{{OSU_SKIN}}",
+    "FallbackSkin": "default",
+    "Cursor": {
+      "UseSkinCursor": true
+    }
+  },
   "Playfield": {
     "SeizureWarning": {
       "Enabled": false

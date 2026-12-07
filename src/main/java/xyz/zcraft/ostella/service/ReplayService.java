@@ -1,6 +1,7 @@
 package xyz.zcraft.ostella.service;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.apache.logging.log4j.LogManager;
@@ -76,34 +77,23 @@ public final class ReplayService implements Closeable {
     }
 
     public QueuedJob queueRender(long scoreId, Path replay, long beatmapsetId, Path beatmapset,
-                                 double start, double end, boolean obscured) {
-        return queueRender(scoreId, replay, beatmapsetId, beatmapset, start, end, obscured, null);
-    }
-
-    public QueuedJob queueRender(long scoreId, Path replay, long beatmapsetId, Path beatmapset,
-                                 double start, double end, boolean obscured, QqUploadRequest qqUpload) {
+                                 double start, double end, boolean obscured, QqUploadRequest qqUpload, String skinName) {
         return upload("single", null, beatmapsetId, beatmapset,
-                List.of(new ReplayInput(scoreId, replay)), start, end, "", obscured, qqUpload);
-    }
-
-    @SuppressWarnings("UnusedReturnValue")
-    public QueuedJob queueRenderShowcase(String beatmapId, long beatmapsetId,
-                                         List<ReplayInput> replays, Path beatmapset) {
-        return queueRenderShowcase(beatmapId, beatmapsetId, replays, beatmapset, null);
+                List.of(new ReplayInput(scoreId, replay)), start, end, "", obscured, qqUpload, skinName);
     }
 
     public QueuedJob queueRenderShowcase(String beatmapId, long beatmapsetId,
                                          List<ReplayInput> replays, Path beatmapset,
-                                         QqUploadRequest qqUpload) {
+                                         QqUploadRequest qqUpload, String skinName) {
         return upload("showcase", beatmapId, beatmapsetId, beatmapset,
-                replays, Double.NaN, Double.NaN, "", false, qqUpload);
+                replays, Double.NaN, Double.NaN, "", false, qqUpload, skinName);
     }
 
     public QueuedJob queueRenderPreview(long beatmapId, long beatmapsetId, Path beatmapset,
                                         double start, double end, String mods,
-                                        QqUploadRequest qqUpload) {
+                                        QqUploadRequest qqUpload, String skinName) {
         return upload("autoplay", String.valueOf(beatmapId), beatmapsetId, beatmapset,
-                List.of(), start, end, mods, false, qqUpload);
+                List.of(), start, end, mods, false, qqUpload, skinName);
     }
 
     public JobProgress getJobProgress(String jobId) {
@@ -414,7 +404,7 @@ public final class ReplayService implements Closeable {
     private QueuedJob upload(String mode, String beatmapId, long beatmapsetId, Path beatmapset,
                              List<ReplayInput> replays,
                              double start, double end, String mods,
-                             boolean obscured, QqUploadRequest qqUpload) {
+                             boolean obscured, QqUploadRequest qqUpload, String skinName) {
         try {
             byte[] danserConfig = buildDanserConfig(obscured);
             List<WorkerStatus> idleWorkers = new ArrayList<>();
@@ -433,7 +423,7 @@ public final class ReplayService implements Closeable {
             for (WorkerStatus candidate : candidates) {
                 try {
                     QueuedJob queued = uploadToWorker(candidate.worker(), mode, beatmapId,
-                            beatmapsetId, beatmapset, replays, start, end, mods, qqUpload, danserConfig);
+                            beatmapsetId, beatmapset, replays, start, end, mods, qqUpload, danserConfig, skinName);
                     jobWorkers.put(queued.id(), candidate.worker());
                     return queued;
                 } catch (ApiException e) {
@@ -469,7 +459,7 @@ public final class ReplayService implements Closeable {
     private QueuedJob uploadToWorker(RendererWorker worker, String mode, String beatmapId,
                                      long beatmapsetId, Path beatmapset, List<ReplayInput> replays,
                                      double start, double end, String mods, QqUploadRequest qqUpload,
-                                     byte[] danserConfig) throws IOException {
+                                     byte[] danserConfig, String skinName) throws IOException {
         List<Long> replayIds = replays.stream().map(ReplayInput::scoreId).toList();
         CacheStatus cacheStatus = getCacheStatus(worker, Set.of(beatmapsetId), new LinkedHashSet<>(replayIds));
         List<ReplayInput> missingReplays = replays.stream()
@@ -483,6 +473,7 @@ public final class ReplayService implements Closeable {
         multipart.text("replayUploadIds", GSON.toJson(
                 missingReplays.stream().map(ReplayInput::scoreId).toList()));
         if (beatmapId != null) multipart.text("beatmapId", beatmapId);
+        if (skinName != null) multipart.text("skin", skinName);
         if (!Double.isNaN(start)) multipart.text("start", String.valueOf(start));
         if (!Double.isNaN(end)) multipart.text("end", String.valueOf(end));
         if (mods != null && !mods.isBlank()) multipart.text("mods", mods);
@@ -556,6 +547,28 @@ public final class ReplayService implements Closeable {
             return new WorkerStatus(worker, queue, active);
         } catch (RuntimeException e) {
             throw unavailable("osuRenderer returned an invalid worker status", e);
+        }
+    }
+
+    private Set<String> listWorkerSkins(RendererWorker worker) {
+        HttpResponse<String> response = sendString(worker, request(worker, "skins")
+                .timeout(Duration.ofSeconds(5))
+                .GET()
+                .build());
+        if (response.statusCode() == 404) {
+            LOG.debug("osuRenderer worker {} does not expose skin listing", worker.uri());
+            return Set.of();
+        }
+        requireSuccess(response.statusCode(), response.body());
+        try {
+            JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
+            Set<String> result = new HashSet<>();
+            for (JsonElement skins : json.get("skins").getAsJsonArray()) {
+                result.add(skins.getAsString());
+            }
+            return result;
+        } catch (RuntimeException e) {
+            throw unavailable("osuRenderer returned an invalid skin listing", e);
         }
     }
 
@@ -637,6 +650,26 @@ public final class ReplayService implements Closeable {
     public void close() {
         workerProbeExecutor.close();
         // HttpClient owns no application executor in this configuration.
+    }
+
+    public Set<String> getAvailableSkins() {
+        Set<String> candidates = new HashSet<>();
+        List<Set<String>> allSkins = new ArrayList<>();
+        for (var worker : probeWorkers()) {
+            final Set<String> workerSkins = listWorkerSkins(worker.worker());
+            candidates.addAll(workerSkins);
+            allSkins.add(workerSkins);
+        }
+
+        Set<String> result = new HashSet<>();
+
+        for (String candidate : candidates) {
+            if (allSkins.stream().allMatch(s -> s.contains(candidate))) {
+                result.add(candidate);
+            }
+        }
+
+        return result;
     }
 
     public enum JobStatus {

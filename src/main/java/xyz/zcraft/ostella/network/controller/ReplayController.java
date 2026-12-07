@@ -100,11 +100,9 @@ public class ReplayController {
                 JsonObject obj = new JsonObject();
                 obj.addProperty("status", "rendering");
                 obj.addProperty("id", jobId);
-                if (jobProgress != null) {
-                    obj.addProperty("progress", jobProgress.progress());
-                    obj.addProperty("speed", jobProgress.speed());
-                    obj.addProperty("eta", jobProgress.eta());
-                }
+                obj.addProperty("progress", jobProgress.progress());
+                obj.addProperty("speed", jobProgress.speed());
+                obj.addProperty("eta", jobProgress.eta());
                 context.status(200).result(
                         new Response(true, "Render in progress", obj).toString());
             }
@@ -126,7 +124,7 @@ public class ReplayController {
         }
     }
 
-    public void getReplayRenderResultStream(@NotNull Context context) throws IOException {
+    public void getReplayRenderResultStream(@NotNull Context context) {
         String jobId = context.pathParam("jobId");
         var video = replayService.openJobResult(jobId);
 
@@ -137,7 +135,7 @@ public class ReplayController {
         }
     }
 
-    public void getReplayRenderResultFile(@NotNull Context context) throws IOException {
+    public void getReplayRenderResultFile(@NotNull Context context) {
         String jobId = context.pathParam("jobId");
         var video = replayService.openJobResult(jobId);
 
@@ -148,7 +146,7 @@ public class ReplayController {
         }
     }
 
-    public void deleteReplayRenderResult(@NotNull Context context) throws IOException {
+    public void deleteReplayRenderResult(@NotNull Context context) {
         String jobId = context.pathParam("jobId");
         replayService.deleteJob(jobId);
         context.status(200).result("Job cleaned up successfully");
@@ -171,18 +169,19 @@ public class ReplayController {
     }
 
     private CompletionStage<Void> finalizeReplay(@NotNull Context context, Score score,
-                                                 ReplayService.QqUploadRequest qqUpload) {
+                                                 ReplayService.QqUploadRequest qqUpload, String skinName) {
         final double start = optionalDouble(context, "start");
         final double end = optionalDouble(context, "end");
         final boolean obscured = optionalBoolean(context, "obscured", false);
 
         Router.ensurePp(score);
 
-        return renderScoreForAsync(context, score, start, end, obscured, qqUpload);
+        return renderScoreForAsync(context, score, start, end, obscured, qqUpload, skinName);
     }
 
     public void queueReplayRenderOfId(@NotNull Context context) {
         long scoreId = requirePathScoreId(context, "scoreId");
+        final String skin = optionalString(context, "skin");
         ReplayService.QqUploadRequest qqUpload = parseQqUpload(context);
         context.future(() ->
                 router.getScore(scoreId).thenCompose(score -> {
@@ -190,7 +189,7 @@ public class ReplayController {
                         throw new ApiException(ErrorCode.NO_SCORE_FOUND, "No score found for this ID!");
                     }
 
-                    return finalizeReplay(context, score, qqUpload);
+                    return finalizeReplay(context, score, qqUpload, skin);
                 })
         );
     }
@@ -267,6 +266,8 @@ public class ReplayController {
         final double start = optionalDouble(context, "start");
         final double end = optionalDouble(context, "end");
 
+        final String skin = optionalString(context, "skin");
+
         final PreviewRequest request;
         final String mods;
         try {
@@ -305,7 +306,7 @@ public class ReplayController {
                         Path beatmapset = CacheService.getBeatmapsetArchivePath(beatmapsetId);
                         ReplayService.QueuedJob queued = replayService.queueRenderPreview(
                                 beatmapId, beatmapsetId, beatmapset, segment.start(), segment.end(), mods,
-                                request == null ? null : request.qqUpload()
+                                request == null ? null : request.qqUpload(), skin
                         );
 
                         JsonObject obj = new JsonObject();
@@ -360,7 +361,7 @@ public class ReplayController {
 
     private CompletableFuture<Void> renderScoreForAsync(@NotNull Context context, Score score, Double start,
                                                         Double end, boolean obscured,
-                                                        ReplayService.QqUploadRequest qqUpload) {
+                                                        ReplayService.QqUploadRequest qqUpload, String skinName) {
         if (replayService == null) return CompletableFuture.completedFuture(null);
 
         if (!CacheService.hasReplayCache(score.getId()) && !score.getHasReplay()) {
@@ -383,8 +384,11 @@ public class ReplayController {
                                 "Failed to prepare beatmapset for osuRenderer", e);
                     }
                     final ReplayService.QueuedJob queued =
-                            replayService.queueRender(ScoreId.renderAssetId(score.getId()), replayPath,
-                                    score.getBeatmapset().getId(), beatmapset, start, end, obscured, qqUpload);
+                            replayService.queueRender(
+                                    ScoreId.renderAssetId(score.getId()), replayPath,
+                                    score.getBeatmapset().getId(), beatmapset, start, end, obscured, qqUpload,
+                                    skinName
+                            );
 
                     score.getBeatmap().setBeatmapset(score.getBeatmapset());
 
@@ -412,6 +416,8 @@ public class ReplayController {
 
         final long beatmapId = scores.getFirst().getBeatmap().getId();
         final long beatmapsetId = scores.getFirst().getBeatmap().getBeatmapsetId();
+
+        final String skin = optionalString(context, "skin");
 
         CompletableFuture<Boolean> cacheFuture = executor.enqueueAsync(() ->
                 CacheService.cacheBeatmapsetFile(beatmapsetId));
@@ -446,7 +452,8 @@ public class ReplayController {
                                     "Failed to prepare beatmapset for osuRenderer", e);
                         }
                         final ReplayService.QueuedJob queued = replayService.queueRenderShowcase(
-                                String.valueOf(beatmapId), beatmapsetId, replays, beatmapset, qqUpload);
+                                String.valueOf(beatmapId), beatmapsetId, replays, beatmapset, qqUpload, skin
+                        );
 
                         JsonObject obj = new JsonObject();
                         obj.addProperty("status", "queued");
@@ -570,6 +577,10 @@ public class ReplayController {
         } catch (RuntimeException e) {
             throw new IllegalArgumentException("Invalid qqUpload request", e);
         }
+    }
+
+    public void getSkinNames(@NotNull Context context) {
+        putResult(context, "skins", replayService.getAvailableSkins());
     }
 
     private record UploadedReplay(String id, Score score) {

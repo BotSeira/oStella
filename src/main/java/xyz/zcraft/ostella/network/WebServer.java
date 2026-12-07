@@ -129,6 +129,8 @@ public class WebServer implements Closeable {
 
             if (conf.replayRender().enabled()) {
                 cfg.routes
+                        .get("/replays/skins", router.replayController::getSkinNames)
+
                         .post("/replays/renders/score/{scoreId}", router.replayController::queueReplayRenderOfId)
                         .post("/replays/renders/preview/{beatmapId}", router.replayController::renderBeatmapPreview)
                         .post("/replays/renders/showcase/scores", router.replayController::renderShowcaseOfIds)
