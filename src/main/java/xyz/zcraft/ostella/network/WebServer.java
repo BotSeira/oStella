@@ -149,14 +149,17 @@ public class WebServer implements Closeable {
                     .exception(ApiException.class, (e, ctx) -> {
                         failures.incrementAndGet();
 
+                        String ext = (e.getWrappedException() != null ? e.getWrappedException().getMessage() : null);
+                        String msg = e.getMessage() + "(" + ((ext == null) ? "Unknown" : ext) + ")";
+
                         if ("body".equalsIgnoreCase(ctx.header("X-Error-Mode"))) {
                             ctx.status(200)
                                     .contentType("application/json")
-                                    .result(new Response(false, e.getMessage(), e.getErrorCode().toJson()).toString());
+                                    .result(new Response(false, msg, e.getErrorCode().toJson()).toString());
                         } else {
                             ctx.status(e.getErrorCode().getHttpCode())
                                     .contentType("application/json")
-                                    .result(new Response(false, e.getMessage(), e.getErrorCode().toJson()).toString());
+                                    .result(new Response(false, msg, e.getErrorCode().toJson()).toString());
                         }
 
                         if (e.getWrappedException() != null) {
