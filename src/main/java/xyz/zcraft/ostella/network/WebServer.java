@@ -150,7 +150,7 @@ public class WebServer implements Closeable {
                         failures.incrementAndGet();
 
                         String ext = (e.getWrappedException() != null ? e.getWrappedException().getMessage() : null);
-                        String msg = e.getMessage() + ((ext == null) ? "" : "(" + ext + ")");
+                        String msg = e.getMessage() + ((ext == null || ext.equals(e.getMessage())) ? "" : "(" + ext + ")");
 
                         if ("body".equalsIgnoreCase(ctx.header("X-Error-Mode"))) {
                             ctx.status(200)
