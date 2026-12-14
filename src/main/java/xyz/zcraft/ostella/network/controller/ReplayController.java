@@ -265,6 +265,10 @@ public class ReplayController {
         final long beatmapId = requirePathLong(context, "beatmapId");
         final double start = optionalDouble(context, "start");
         final double end = optionalDouble(context, "end");
+        if ((!Double.isNaN(start) && (!Double.isFinite(start) || start < 0))
+                || (!Double.isNaN(end) && (!Double.isFinite(end) || end <= (Double.isNaN(start) ? 0 : start)))) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid preview time range");
+        }
 
         final String skin = optionalString(context, "skin");
 
@@ -296,9 +300,9 @@ public class ReplayController {
                     }
 
                     try {
-                        OsuBeatmap parsed = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(beatmapId));
                         BeatmapPreviewService.PreviewSegment segment;
-                        if (Double.isNaN(start) || Double.isNaN(end)) {
+                        if (Double.isNaN(start) && Double.isNaN(end)) {
+                            OsuBeatmap parsed = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(beatmapId));
                             segment = BeatmapPreviewService.selectSegment(parsed, mods);
                         } else {
                             segment = new BeatmapPreviewService.PreviewSegment(start, end, null);
@@ -313,9 +317,9 @@ public class ReplayController {
                         obj.addProperty("status", "queued");
                         obj.addProperty("position", queued.position());
                         obj.addProperty("id", queued.id());
-                        obj.addProperty("start", segment.start());
-                        obj.addProperty("end", segment.end());
-                        obj.addProperty("selection", segment.reason());
+                        if (!Double.isNaN(segment.start())) obj.addProperty("start", segment.start());
+                        if (!Double.isNaN(segment.end())) obj.addProperty("end", segment.end());
+                        if (segment.reason() != null) obj.addProperty("selection", segment.reason());
                         obj.addProperty("mods", mods.isEmpty() ? "NM" : mods);
                         obj.add("beatmap", GSON.toJsonTree(beatmap));
 
