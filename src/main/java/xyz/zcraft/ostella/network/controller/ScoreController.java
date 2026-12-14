@@ -734,7 +734,7 @@ public class ScoreController {
         final Path replayCache = CacheService.existingCachePath("replay", scoreId);
 
         if (storedScore == null && scoreJsonCache == null && replayCache == null) {
-            throw new ApiException(ErrorCode.NO_SCORE_FOUND, "Score " + scoreId + " not found");
+            throw new ApiException(ErrorCode.NO_SCORE_FOUND, "Score " + ScoreId.format(scoreId) + " not found");
         }
 
         if (user != null) {
