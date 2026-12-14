@@ -32,11 +32,14 @@ import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
 import xyz.zcraft.osu.parser.exception.ParseException;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 import static xyz.zcraft.ostella.service.CacheService.tryCache;
+import static xyz.zcraft.ostella.service.CacheService.tryDeleteCachePath;
 import static xyz.zcraft.ostella.util.RequestUtil.*;
 
 public class ScoreController {
@@ -720,6 +723,57 @@ public class ScoreController {
         attributeFactor += getArFactor(difficultyAttribute.ar());
 
         return attributeFactor;
+    }
+
+    public void removeScoreById(@NotNull Context ctx) {
+        final long scoreId = requirePathLong(ctx, "scoreId");
+        final Long user = optionalLong(ctx, "user", null);
+
+        final ScoreRecord storedScore = ScoreStore.getScore(scoreId);
+        final Path scoreJsonCache = CacheService.existingCachePath("score", scoreId);
+        final Path replayCache = CacheService.existingCachePath("replay", scoreId);
+
+        if (storedScore == null && scoreJsonCache == null && replayCache == null) {
+            throw new ApiException(ErrorCode.NO_SCORE_FOUND, "Score " + scoreId + " not found");
+        }
+
+        if (user != null) {
+            if (storedScore != null) {
+                if (storedScore.userId() != user)
+                    throw new ApiException(ErrorCode.NOT_SCORE_OWNER, "Score does not belong to the user");
+            }
+
+            try {
+                CacheService.getScoreJsonCache(scoreId).ifPresent(s -> {
+                    if (!Objects.equals(s.getUserId(), user)) {
+                        throw new ApiException(ErrorCode.NOT_SCORE_OWNER, "Score does not belong to the user");
+                    }
+                });
+            } catch (IOException e) {
+                LOG.error("Failed to check score owner", e);
+            }
+        }
+
+        JsonObject result = new JsonObject();
+        if (storedScore != null) {
+            result.addProperty("database", ScoreStore.deleteScore(scoreId, null) == 0 ? "failed" : "deleted");
+        } else {
+            result.addProperty("database", "absent");
+        }
+
+        if (scoreJsonCache != null) {
+            result.addProperty("score", tryDeleteCachePath(scoreJsonCache) ? "deleted" : "failed");
+        } else {
+            result.addProperty("score", "absent");
+        }
+
+        if (replayCache != null) {
+            result.addProperty("replay", tryDeleteCachePath(replayCache) ? "deleted" : "failed");
+        } else {
+            result.addProperty("replay", "absent");
+        }
+
+        putResult(ctx, result);
     }
 
     private record ModSet(Set<String> acronyms) {

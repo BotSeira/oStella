@@ -252,17 +252,23 @@ public final class ScoreStore {
         }
     }
 
-    public static void deleteScore(long scoreId, long userId) {
+    public static int deleteScore(long scoreId, Long userId) {
         String sql = """
                 DELETE FROM scores
-                WHERE score_id = ? AND user_id = ?
+                WHERE score_id = ?
                 """;
+
+        if (userId != null) {
+            sql += " AND user_id = ?";
+        }
 
         try (Connection connection = SqliteDatabase.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, scoreId);
-            statement.setLong(2, userId);
-            statement.executeUpdate();
+            if (userId != null) {
+                statement.setLong(2, userId);
+            }
+            return statement.executeUpdate();
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to delete score", e);
         }

@@ -716,8 +716,13 @@ public class CacheService {
     public static Path existingCachePath(String typeValue, long id) {
         String type = normalizeType(typeValue);
         try {
-            List<Path> existing = cachePaths(type, id).stream().filter(Files::exists).toList();
-            return existing.stream().filter(Files::isRegularFile).findFirst()
+            List<Path> existing = cachePaths(type, id)
+                    .stream()
+                    .filter(p -> Files.exists(p, LinkOption.NOFOLLOW_LINKS))
+                    .toList();
+            return existing.stream()
+                    .filter(Files::isRegularFile)
+                    .findFirst()
                     .orElse(existing.isEmpty() ? null : existing.getFirst());
         } catch (IOException e) {
             throw new IllegalStateException("Failed to locate fetched cache entry", e);
@@ -792,7 +797,16 @@ public class CacheService {
         };
     }
 
-    private static int deleteCachePath(Path path) throws IOException {
+    public static boolean tryDeleteCachePath(Path path) {
+        if (!Files.exists(path)) return false;
+        try {
+            return Files.deleteIfExists(path);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    public static int deleteCachePath(Path path) throws IOException {
         if (!Files.exists(path)) return 0;
         if (Files.isDirectory(path)) {
             int count = 0;

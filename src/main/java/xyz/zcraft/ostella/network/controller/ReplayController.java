@@ -22,6 +22,7 @@ import xyz.zcraft.osu.parser.BeatmapParser;
 import xyz.zcraft.osu.parser.ReplayParser;
 import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.data.replay.OsuReplay;
+import xyz.zcraft.osu.parser.data.replay.ReplayInfo;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
 import xyz.zcraft.osu.parser.exception.ParseException;
 
@@ -519,12 +520,22 @@ public class ReplayController {
         return pending;
     }
 
-    public void uploadReplay(@NotNull Context context) {
+    public void uploadReplay(@NotNull Context ctx) {
+        final Long user = optionalLong(ctx, "user", null);
         try {
-            final byte[] bytes = context.bodyAsBytes();
+            final byte[] bytes = ctx.bodyAsBytes();
             final OsuReplay osuReplay = ReplayParser.parseReplay(bytes);
 
-            context.future(() -> executor.enqueueAsync(() -> storeUploadedReplay(osuReplay, bytes))
+            Optional.of(osuReplay)
+                    .map(OsuReplay::replayInfo)
+                    .map(ReplayInfo::userId)
+                    .ifPresent(u -> {
+                        if (!u.equals(user)) {
+                            throw new ApiException(ErrorCode.NOT_SCORE_OWNER, "Score does not belong to the user");
+                        }
+                    });
+
+            ctx.future(() -> executor.enqueueAsync(() -> storeUploadedReplay(osuReplay, bytes, user))
                     .thenAccept(uploaded -> {
                         Score score = uploaded.score();
                         JsonObject data = new JsonObject();
@@ -537,7 +548,7 @@ public class ReplayController {
                         data.addProperty("beatmapsetId", score.getBeatmap().getBeatmapsetId());
                         data.addProperty("userId", score.getUserId());
                         data.addProperty("username", score.getUser().getUsername());
-                        context.result(new Response(true, "Replay uploaded successfully!", data).toString());
+                        ctx.result(new Response(true, "Replay uploaded successfully!", data).toString());
 
                         LOG.debug("Replay uploaded successfully for score id {}", uploaded.id());
                     }));
@@ -546,7 +557,7 @@ public class ReplayController {
         }
     }
 
-    private UploadedReplay storeUploadedReplay(OsuReplay replay, byte[] bytes) {
+    private UploadedReplay storeUploadedReplay(OsuReplay replay, byte[] bytes, Long user) {
         Score onlineScore = null;
         if (replay.replayInfo() != null && replay.replayInfo().onlineId() != null
                 && replay.replayInfo().onlineId() > 0) {
@@ -556,6 +567,9 @@ public class ReplayController {
         }
 
         if (onlineScore != null) {
+            if (!Objects.equals(onlineScore.getUserId(), user)) {
+                throw new ApiException(ErrorCode.NOT_SCORE_OWNER, "Score does not belong to the user");
+            }
             try {
                 CacheService.transferReplay(onlineScore.getId(), bytes);
             } catch (IOException e) {
