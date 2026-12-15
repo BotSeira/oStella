@@ -55,3 +55,10 @@ replayRender:
 performancePlus:
   # URL of the performance+ API. Leave empty to omit its skill breakdown from score analysis.
   endpoint: "http://localhost:5000/api"
+
+# === Extra PP calculators ===
+ppCalculators:
+  - name: "pp-dev" # Name of the calculator
+    description: "2026-11-14 - 56a249de"
+    path: "path/to/calculator"
+    cmd: "dotnet run -c Release"

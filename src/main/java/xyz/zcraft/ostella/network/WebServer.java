@@ -7,6 +7,7 @@ import lombok.Getter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.eclipse.jetty.util.thread.QueuedThreadPool;
+import org.thymeleaf.exceptions.TemplateProcessingException;
 import xyz.zcraft.ostella.config.AppConfig;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.service.CacheService;
@@ -81,6 +82,7 @@ public class WebServer implements Closeable {
                     .get("/scores/random/users/{userId}/weights", router.scoreController::randomScoreFromUsersWeights)
                     .post("/scores/random/users/{userId}/weights", router.scoreController::randomScoreFromUsersWeights)
                     .get("/scores/{scoreId}", router.scoreController::getScoreById)
+                    .delete("/scores/{scoreId}", router.scoreController::removeScoreById)
                     .get("/scores/{scoreId}/analysis", router.analyzeController::getScoreAnalysisById)
                     .get("/scores/{scoreId}/highlight", router.analyzeController::getScoreHighlight)
                     .get("/scores/{scoreId}/misses", router.analyzeController::getMisses)
@@ -91,11 +93,11 @@ public class WebServer implements Closeable {
                     .get("/multiplayer/rooms/current", router.multiplayerController::getCurrentRoom)
                     .get("/multiplayer/rooms/current/item", router.multiplayerController::getCurrentRoomItem)
                     .get("/multiplayer/rooms/{roomId}/watch", router.multiplayerController::getRoomWatchState)
-                    .get("/multiplayer/rooms/{roomId}/playlist/{playlistItemId}/result",
-                            router.multiplayerController::getRoomResult)
+                    .get("/multiplayer/rooms/{roomId}/playlist/{playlistItemId}/result", router.multiplayerController::getRoomResult)
 
                     .post("/users", router.userController::getUsers)
                     .post("/users/lookup", router.userController::lookupUser)
+                    .post("/users/lookup/batch", router.userController::lookupUserBatch)
                     .get("/users/me", router.userController::getSelf)
                     .get("/users/me/friends", router.userController::getFriends)
                     .post("/users/leaderboards", router.leaderboardController::getLeaderboard)
@@ -105,6 +107,7 @@ public class WebServer implements Closeable {
                     .get("/users/{userId}/rank", router.userController::getUserRank)
                     .post("/users/{userId}/addpp", router.addPpController::addPp)
                     .get("/users/{userId}/scores/bestof", router.userController::getBestOfN)
+                    .get("/users/{userId}/scores/bestof/recalculate", router.userController::getReworkedBests)
                     .get("/users/{userId}/scores/deranked-best", router.userController::getDerankedBest)
                     .get("/users/{userId}/scores/recent", router.userController::getRecentScores)
                     .get("/users/{userId}/scores/today-best", router.userController::getTodayBestScores)
@@ -127,6 +130,8 @@ public class WebServer implements Closeable {
 
             if (conf.replayRender().enabled()) {
                 cfg.routes
+                        .get("/replays/skins", router.replayController::getSkinNames)
+
                         .post("/replays/renders/score/{scoreId}", router.replayController::queueReplayRenderOfId)
                         .post("/replays/renders/preview/{beatmapId}", router.replayController::renderBeatmapPreview)
                         .post("/replays/renders/showcase/scores", router.replayController::renderShowcaseOfIds)
@@ -145,14 +150,17 @@ public class WebServer implements Closeable {
                     .exception(ApiException.class, (e, ctx) -> {
                         failures.incrementAndGet();
 
+                        String ext = (e.getWrappedException() != null ? e.getWrappedException().getMessage() : null);
+                        String msg = e.getMessage() + ((ext == null || ext.equals(e.getMessage())) ? "" : "(" + ext + ")");
+
                         if ("body".equalsIgnoreCase(ctx.header("X-Error-Mode"))) {
                             ctx.status(200)
                                     .contentType("application/json")
-                                    .result(new Response(false, e.getMessage(), e.getErrorCode().toJson()).toString());
+                                    .result(new Response(false, msg, e.getErrorCode().toJson()).toString());
                         } else {
                             ctx.status(e.getErrorCode().getHttpCode())
                                     .contentType("application/json")
-                                    .result(new Response(false, e.getMessage(), e.getErrorCode().toJson()).toString());
+                                    .result(new Response(false, msg, e.getErrorCode().toJson()).toString());
                         }
 
                         if (e.getWrappedException() != null) {
@@ -160,6 +168,16 @@ public class WebServer implements Closeable {
                         } else {
                             LOG.error("API error occurred while processing request: {} - {}", ctx.queryString(), e.getMessage());
                         }
+                    })
+                    .exception(TemplateProcessingException.class, (e, ctx) -> {
+                        ctx.status(500)
+                                .contentType("application/json")
+                                .result(new Response(
+                                        false,
+                                        "Error rendering template",
+                                        ErrorCode.TEMPLATE_RENDER_ERROR.toJson()
+                                ).toString());
+                        LOG.error("Error rendering template: {}", ctx.queryString(), e);
                     })
                     .exception(Exception.class, (e, ctx) -> {
                         failures.incrementAndGet();

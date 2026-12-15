@@ -2,20 +2,19 @@ package xyz.zcraft.ostella.network;
 
 import com.google.gson.*;
 import io.javalin.http.Context;
+import lombok.Getter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import xyz.zcraft.ostella.cache.CacheControlRequest;
 import xyz.zcraft.ostella.cache.CacheControlResult;
 import xyz.zcraft.ostella.config.AppConfig;
+import xyz.zcraft.ostella.config.PpCalculatorConfig;
 import xyz.zcraft.ostella.data.ScoreId;
 import xyz.zcraft.ostella.db.SetMetaStore;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.controller.*;
-import xyz.zcraft.ostella.service.AsyncService;
-import xyz.zcraft.ostella.service.CacheService;
-import xyz.zcraft.ostella.service.RenderService;
-import xyz.zcraft.ostella.service.ReplayService;
+import xyz.zcraft.ostella.service.*;
 import xyz.zcraft.ostella.util.TokenManager;
 import xyz.zcraft.ostella.util.VersionInfo;
 import xyz.zcraft.osu.model.BeatmapExtended;
@@ -55,18 +54,9 @@ public class Router implements Closeable {
     final ChallengeController challengeController;
     final AddPpController addPpController;
     final WhatIfController whatIfController;
+    @Getter
+    private final HashMap<String, PpCalculatorService> ppCalculatorServices;
     private final Runnable detachWhatIfObserver;
-
-    public Path getReplayBlocking(Long id) {
-        return executor.enqueueAsync(() -> {
-            try {
-                final Path replay = CacheService.getReplayBlocking(tokenManager.getTokenData(), id);
-                return replay;
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
-        }).join();
-    }
 
     public Router(AppConfig conf, TokenManager tokenManager) throws IOException {
         this.conf = conf;
@@ -98,7 +88,52 @@ public class Router implements Closeable {
         this.replayController = new ReplayController(this);
 
         this.detachWhatIfObserver = OsuAPI.addUserStatObserver(whatIf::observe);
+
+        this.ppCalculatorServices = new HashMap<>();
+
+        for (PpCalculatorConfig ppCalculator : conf.ppCalculators()) {
+            ppCalculatorServices.put(ppCalculator.name(), new PpCalculatorService(ppCalculator, conf.osu()));
+        }
+
         LOG.info("Router created");
+    }
+
+    public static void ensurePp(Score score) {
+        if (score.getPp() == null) {
+            Long beatmapId;
+            if ((beatmapId = score.getBeatmapId()) == null) {
+                beatmapId = score.getBeatmap().getId();
+            }
+            try {
+                final Path beatmapPath = CacheService.getBeatmapPath(beatmapId);
+                final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(beatmapPath);
+                ensurePp(score, osuBeatmap);
+            } catch (ParseException e) {
+                LOG.error("Failed to estimate pp for score id: {}", score.getId(), e);
+            }
+        }
+
+        CacheService.tryCache(score);
+    }
+
+    public static void ensurePp(Score score, OsuBeatmap osuBeatmap) {
+        if (score.getPp() == null) {
+            try {
+                score.setPp(OsuParser.estimatePp(score, osuBeatmap));
+            } catch (AnalyzeException e) {
+                LOG.error("Failed to estimate pp for score id: {}", score.getId(), e);
+            }
+        }
+    }
+
+    public Path getReplayBlocking(Long id) {
+        return executor.enqueueAsync(() -> {
+            try {
+                return CacheService.getReplayBlocking(tokenManager.getTokenData(), id);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }).join();
     }
 
     protected void getServerStatus(@NotNull Context context) {
@@ -147,34 +182,6 @@ public class Router implements Closeable {
         return new CacheControlResult(local.operation(), local.type(), local.id(), nodes);
     }
 
-    public static void ensurePp(Score score) {
-        if (score.getPp() == null) {
-            Long beatmapId;
-            if ((beatmapId = score.getBeatmapId()) == null) {
-                beatmapId = score.getBeatmap().getId();
-            }
-            try {
-                final Path beatmapPath = CacheService.getBeatmapPath(beatmapId);
-                final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(beatmapPath);
-                ensurePp(score, osuBeatmap);
-            } catch (ParseException e) {
-                LOG.error("Failed to estimate pp for score id: {}", score.getId(), e);
-            }
-        }
-
-        CacheService.tryCache(score);
-    }
-
-    public static void ensurePp(Score score, OsuBeatmap osuBeatmap) {
-        if (score.getPp() == null) {
-            try {
-                score.setPp(OsuParser.estimatePp(score, osuBeatmap));
-            } catch (AnalyzeException e) {
-                LOG.error("Failed to estimate pp for score id: {}", score.getId(), e);
-            }
-        }
-    }
-
     protected void getDaily(@NotNull Context context) {
         context.future(() -> executor.enqueueAsync(() -> OsuAPI.getRooms(tokenManager.getTokenData()))
                 .thenApply(rooms -> {
@@ -207,6 +214,8 @@ public class Router implements Closeable {
 
     @Override
     public void close() {
+        beatmapsetController.close();
+        ppCalculatorServices.values().forEach(PpCalculatorService::close);
         detachWhatIfObserver.run();
         whatIf.close();
         autoCache.close();

@@ -7,6 +7,7 @@ import lombok.SneakyThrows;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import xyz.zcraft.ostella.cache.CacheControlRequest;
 import xyz.zcraft.ostella.cache.CacheControlResult;
 import xyz.zcraft.ostella.data.TokenData;
@@ -42,7 +43,7 @@ public class CacheService {
     private static final Logger LOG = LogManager.getLogger(CacheService.class);
     private static final Path CACHE_PATH = Paths.get("data", "cache");
 
-    private static final Path BEATMAP_CACHE = CACHE_PATH.resolve("beatmap");
+    public static final Path BEATMAP_CACHE = CACHE_PATH.resolve("beatmap");
     private static final Path IMAGE_CACHE = CACHE_PATH.resolve("image");
     private static final Path REPLAY_CACHE = CACHE_PATH.resolve("replay");
 
@@ -148,6 +149,8 @@ public class CacheService {
     }
 
     public static String getImageSrc(String url) {
+        if (url == null) return null;
+
         final String fileName = getFileName(url);
 
         if (!Files.exists(IMAGE_CACHE.resolve(fileName))) {
@@ -498,7 +501,8 @@ public class CacheService {
         return Optional.of(GSON.fromJson(jsonElement, Score.class));
     }
 
-    public static synchronized void cacheBeatmapsetJson(Beatmapset beatmapset) throws IOException {
+    public static synchronized void cacheBeatmapsetJson(@Nullable Beatmapset beatmapset) throws IOException {
+        if (beatmapset == null) return;
         Path destination = BEATMAPSET_JSON_CACHE.resolve(beatmapset.getId() + ".json");
         Path temporary = Files.createTempFile(BEATMAPSET_JSON_CACHE, "metadata-", ".tmp");
         try {
@@ -549,7 +553,8 @@ public class CacheService {
         }
     }
 
-    public static void cacheBeatmapJson(BeatmapExtended beatmap) throws IOException {
+    public static void cacheBeatmapJson(@Nullable BeatmapExtended beatmap) throws IOException {
+        if (beatmap == null) return;
         Files.writeString(BEATMAP_JSON_CACHE.resolve(beatmap.getId() + ".json"), GSON.toJson(beatmap));
     }
 
@@ -711,8 +716,13 @@ public class CacheService {
     public static Path existingCachePath(String typeValue, long id) {
         String type = normalizeType(typeValue);
         try {
-            List<Path> existing = cachePaths(type, id).stream().filter(Files::exists).toList();
-            return existing.stream().filter(Files::isRegularFile).findFirst()
+            List<Path> existing = cachePaths(type, id)
+                    .stream()
+                    .filter(p -> Files.exists(p, LinkOption.NOFOLLOW_LINKS))
+                    .toList();
+            return existing.stream()
+                    .filter(Files::isRegularFile)
+                    .findFirst()
                     .orElse(existing.isEmpty() ? null : existing.getFirst());
         } catch (IOException e) {
             throw new IllegalStateException("Failed to locate fetched cache entry", e);
@@ -787,7 +797,16 @@ public class CacheService {
         };
     }
 
-    private static int deleteCachePath(Path path) throws IOException {
+    public static boolean tryDeleteCachePath(Path path) {
+        if (!Files.exists(path)) return false;
+        try {
+            return Files.deleteIfExists(path);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    public static int deleteCachePath(Path path) throws IOException {
         if (!Files.exists(path)) return 0;
         if (Files.isDirectory(path)) {
             int count = 0;

@@ -25,18 +25,21 @@ import xyz.zcraft.osu.parser.BeatmapAnalyzer;
 import xyz.zcraft.osu.parser.BeatmapParser;
 import xyz.zcraft.osu.parser.BeatmapPatternAnalyzer;
 import xyz.zcraft.osu.parser.OsuParser;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapAttributes;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapPatternAnalysis;
 import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
-import xyz.zcraft.osu.parser.data.beatmap.DifficultyAttribute;
 import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
 import xyz.zcraft.osu.parser.exception.ParseException;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 import static xyz.zcraft.ostella.service.CacheService.tryCache;
+import static xyz.zcraft.ostella.service.CacheService.tryDeleteCachePath;
 import static xyz.zcraft.ostella.util.RequestUtil.*;
 
 public class ScoreController {
@@ -122,7 +125,7 @@ public class ScoreController {
                     final var beatmapset = executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), id)).join();
                     tryCache(beatmapset);
                     return beatmapset;
-                })))
+                }, null)))
                 .toList();
     }
 
@@ -228,17 +231,22 @@ public class ScoreController {
         final String mod = optionalString(context, "mod");
 
         context.future(() -> executor.enqueueAsync(() -> OsuAPI.getUserBeatmapScore(tokenManager.getTokenData(), u, m, mod))
-                .thenCompose(score -> {
-                            if (score == null) {
+                .thenCompose(onlineScore -> {
+                            final List<ScoreRecord> stored = ScoreStore.getScoresForUsers(m, List.of(u), ScoreStore.SortType.PP);
+                            if (onlineScore == null && stored.isEmpty()) {
                                 throw new ApiException(ErrorCode.NO_SCORE_FOUND);
                             }
 
-                            context.header("X-Score-Id", String.valueOf(score.getId()));
-                            return executor
-                                    .enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), score.getBeatmap().getBeatmapsetId()))
-                                    .thenApply(beatmapset -> {
-                                        score.getBeatmap().setBeatmapset(beatmapset);
-                                        score.setBeatmapset(beatmapset);
+                            stored.add(ScoreRecord.fromScore(onlineScore));
+
+                            final ScoreRecord scoreRecord = stored.stream()
+                                    .max(Comparator.comparingDouble(ScoreRecord::pp))
+                                    .orElseThrow(() -> new ApiException(ErrorCode.NO_SCORE_FOUND));
+
+                            return router.getScore(scoreRecord.scoreId())
+                                    .thenApply(score -> {
+                                        context.header("X-Score-Id", String.valueOf(score.getId()));
+                                        router.enrichScoreFields(List.of(score), false);
                                         return score;
                                     });
                         }
@@ -297,14 +305,25 @@ public class ScoreController {
                     final BeatmapExtended beatmap = beatmaps.get(i - 1);
                     beatmap.setBeatmapset(beatmapset);
                     context.header("X-Beatmap-Id", String.valueOf(beatmap.getId()));
-                    return executor
-                            .enqueueAsync(() ->
-                                    OsuAPI.getUserBeatmapScore(tokenManager.getTokenData(), u, beatmap.getId(), mod)
-                            )
-                            .thenApply(score -> {
-                                score.setBeatmap(beatmap);
-                                score.setBeatmapset(beatmapset);
-                                return score;
+                    return executor.enqueueAsync(() -> OsuAPI.getUserBeatmapScore(tokenManager.getTokenData(), u, beatmap.getId(), mod))
+                            .thenCompose(onlineScore -> {
+                                final List<ScoreRecord> stored = ScoreStore.getScoresForUsers(beatmap.getId(), List.of(u), ScoreStore.SortType.PP);
+                                if (onlineScore == null && stored.isEmpty()) {
+                                    throw new ApiException(ErrorCode.NO_SCORE_FOUND);
+                                }
+
+                                stored.add(ScoreRecord.fromScore(onlineScore));
+
+                                final ScoreRecord scoreRecord = stored.stream()
+                                        .max(Comparator.comparingDouble(ScoreRecord::pp))
+                                        .orElseThrow(() -> new ApiException(ErrorCode.NO_SCORE_FOUND));
+
+                                return router.getScore(scoreRecord.scoreId())
+                                        .thenApply(score -> {
+                                            score.setBeatmap(beatmap);
+                                            score.setBeatmapset(beatmapset);
+                                            return score;
+                                        });
                             });
                 });
 
@@ -647,7 +666,7 @@ public class ScoreController {
     private double getWeight(ScoreEntry entry) throws ParseException {
         final Long beatmapId = entry.getScore().getBeatmapId();
         final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(beatmapId));
-        final DifficultyAttribute difficultyAttribute = BeatmapAnalyzer.calculateDifficulty(osuBeatmap, entry.getScore().getMods());
+        final BeatmapAttributes difficultyAttribute = BeatmapAnalyzer.calculateDifficulty(osuBeatmap, entry.getScore().getMods());
         final BeatmapPatternAnalysis patternAnalysis = BeatmapPatternAnalyzer.analyze(osuBeatmap, difficultyAttribute);
 
         double patternWeight = 0;
@@ -694,7 +713,7 @@ public class ScoreController {
         return factor;
     }
 
-    private double getAttributeFactor(DifficultyAttribute difficultyAttribute) {
+    private double getAttributeFactor(BeatmapAttributes difficultyAttribute) {
         double attributeFactor = 0.0;
 
         // Precision...
@@ -704,6 +723,57 @@ public class ScoreController {
         attributeFactor += getArFactor(difficultyAttribute.ar());
 
         return attributeFactor;
+    }
+
+    public void removeScoreById(@NotNull Context ctx) {
+        final long scoreId = requirePathLong(ctx, "scoreId");
+        final Long user = optionalLong(ctx, "user", null);
+
+        final ScoreRecord storedScore = ScoreStore.getScore(scoreId);
+        final Path scoreJsonCache = CacheService.existingCachePath("score", scoreId);
+        final Path replayCache = CacheService.existingCachePath("replay", scoreId);
+
+        if (storedScore == null && scoreJsonCache == null && replayCache == null) {
+            throw new ApiException(ErrorCode.NO_SCORE_FOUND, "Score " + ScoreId.format(scoreId) + " not found");
+        }
+
+        if (user != null) {
+            if (storedScore != null) {
+                if (storedScore.userId() != user)
+                    throw new ApiException(ErrorCode.NOT_SCORE_OWNER, "Score does not belong to the user");
+            }
+
+            try {
+                CacheService.getScoreJsonCache(scoreId).ifPresent(s -> {
+                    if (!Objects.equals(s.getUserId(), user)) {
+                        throw new ApiException(ErrorCode.NOT_SCORE_OWNER, "Score does not belong to the user");
+                    }
+                });
+            } catch (IOException e) {
+                LOG.error("Failed to check score owner", e);
+            }
+        }
+
+        JsonObject result = new JsonObject();
+        if (storedScore != null) {
+            result.addProperty("database", ScoreStore.deleteScore(scoreId, null) == 0 ? "failed" : "deleted");
+        } else {
+            result.addProperty("database", "absent");
+        }
+
+        if (scoreJsonCache != null) {
+            result.addProperty("score", tryDeleteCachePath(scoreJsonCache) ? "deleted" : "failed");
+        } else {
+            result.addProperty("score", "absent");
+        }
+
+        if (replayCache != null) {
+            result.addProperty("replay", tryDeleteCachePath(replayCache) ? "deleted" : "failed");
+        } else {
+            result.addProperty("replay", "absent");
+        }
+
+        putResult(ctx, result);
     }
 
     private record ModSet(Set<String> acronyms) {

@@ -1,6 +1,8 @@
 package xyz.zcraft.ostella.service;
 
-import com.microsoft.playwright.*;
+import com.microsoft.playwright.BrowserContext;
+import com.microsoft.playwright.Route;
+import com.microsoft.playwright.TimeoutError;
 import lombok.Getter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -12,6 +14,7 @@ import org.thymeleaf.templateresolver.FileTemplateResolver;
 import xyz.zcraft.ostella.data.*;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.ErrorCode;
+import xyz.zcraft.ostella.network.controller.UserController;
 import xyz.zcraft.ostella.util.*;
 import xyz.zcraft.osu.model.*;
 import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
@@ -77,6 +80,26 @@ public class RenderService implements AutoCloseable {
         } catch (IOException e) {
             LOG.error("Failed to create local templates or assets directory", e);
         }
+    }
+
+    private static void setupRoutes(BrowserContext context) {
+        context.route("http://ostella-cache/**", route -> {
+            String url = route.request().url();
+            String filename = url.substring(url.lastIndexOf('/') + 1);
+
+            Path imagePath = CacheService.getImagePathFromFilename(filename);
+
+            route.fulfill(new Route.FulfillOptions().setPath(imagePath));
+        });
+
+        context.route("http://local-asset/**", route -> {
+            String url = route.request().url();
+            String filename = url.substring("http://local-asset/".length());
+
+            Path imagePath = LOCAL_ASSETS_PATH.resolve(filename);
+
+            route.fulfill(new Route.FulfillOptions().setPath(imagePath));
+        });
     }
 
     private byte[] takeScreenshot(String html) {
@@ -166,7 +189,7 @@ public class RenderService implements AutoCloseable {
 
     public byte[] renderDerankedBest(
             UserExtended user, List<ScoreEntry> scores, long newRank, double newPp, double bonusPp,
-            ScoreCategoryTotals<Integer> counts, ScoreCategoryTotals<Double> ppCounts
+            ScoreCategoryTotals<Integer> counts, ScoreCategoryTotals<Double> ppCounts, List<String> filters, String extraTitle
     ) {
         Context ctx = createContext();
         ctx.setVariable("user", user);
@@ -184,8 +207,27 @@ public class RenderService implements AutoCloseable {
         ctx.setVariable("bonusPp", bonusPp);
         ctx.setVariable("counts", counts);
         ctx.setVariable("countsPp", ppCounts);
+        ctx.setVariable("filters", filters);
+        ctx.setVariable("extraTitle", extraTitle);
 
         String finalHtml = templateEngine.process("deranked-score-list", ctx);
+
+        return takeScreenshot(finalHtml);
+    }
+
+    public byte[] renderReworkedBest(UserController.ReworkedBestData data) {
+        Context ctx = createContext();
+        ctx.setVariable("user", data.user());
+        ctx.setVariable("scores", data.scores().subList(0, Math.min(data.scores().size(), 20)));
+        ctx.setVariable("livePp", data.livePp());
+        ctx.setVariable("localPp", data.localPp());
+        ctx.setVariable("playcountPp", data.playcountPp());
+        ctx.setVariable("ppTypes", data.ppTypes());
+        ctx.setVariable("ppVersion", data.ppVersion());
+        ctx.setVariable("ppDesc", data.ppDesc());
+        ctx.setVariable("time", Instant.now().truncatedTo(ChronoUnit.SECONDS));
+
+        String finalHtml = templateEngine.process("reworked-score-list", ctx);
 
         return takeScreenshot(finalHtml);
     }
@@ -330,26 +372,6 @@ public class RenderService implements AutoCloseable {
         LOG.info("Shutting down RenderService executor");
         rasterExecutor.close();
         renderExecutor.close();
-    }
-
-    private static void setupRoutes(BrowserContext context) {
-        context.route("http://ostella-cache/**", route -> {
-            String url = route.request().url();
-            String filename = url.substring(url.lastIndexOf('/') + 1);
-
-            Path imagePath = CacheService.getImagePathFromFilename(filename);
-
-            route.fulfill(new Route.FulfillOptions().setPath(imagePath));
-        });
-
-        context.route("http://local-asset/**", route -> {
-            String url = route.request().url();
-            String filename = url.substring("http://local-asset/".length());
-
-            Path imagePath = LOCAL_ASSETS_PATH.resolve(filename);
-
-            route.fulfill(new Route.FulfillOptions().setPath(imagePath));
-        });
     }
 
     public record Status(int active, int poolSize, int queued, long completed) {
