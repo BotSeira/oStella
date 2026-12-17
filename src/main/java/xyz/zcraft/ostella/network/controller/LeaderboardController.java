@@ -17,10 +17,8 @@ import xyz.zcraft.ostella.util.TokenManager;
 import xyz.zcraft.osu.model.BeatmapExtended;
 import xyz.zcraft.osu.model.Score;
 import xyz.zcraft.osu.model.User;
+import xyz.zcraft.osu.parser.BeatmapAnalyzer;
 import xyz.zcraft.osu.parser.BeatmapParser;
-import xyz.zcraft.osu.parser.OsuParser;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
-import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
 import xyz.zcraft.osu.parser.exception.ParseException;
 
@@ -114,9 +112,9 @@ public class LeaderboardController {
         BeatmapExtended beatmap = data.beatmap();
         Path beatmapPath = CacheService.getBeatmapPath(beatmap.getId());
         try {
-            final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(beatmapPath);
-            final DiffSpec diffSpecForMap = OsuParser.getDiffSpecForMap(osuBeatmap, "");
-            return renderer.renderMapLeaderboard(beatmap, data.scores(), diffSpecForMap.getPpSS());
+            final var osuBeatmap = BeatmapParser.parseBeatmap(beatmapPath);
+            final var specs = BeatmapAnalyzer.calculateProperties(osuBeatmap, "");
+            return renderer.renderMapLeaderboard(beatmap, data.scores(), specs.pp().ss());
         } catch (ParseException | AnalyzeException e) {
             throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, "Failed to calculate difficulty", e);
         }

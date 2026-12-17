@@ -137,7 +137,7 @@ public class Users {
     }
 
     public static String formatAccuracy(Number value) {
-        return value == null ? "--" : String.format(Locale.US, "%.2f%%", value.doubleValue());
+        return value == null ? "--" : String.format(Locale.US, "%.2f%%", value.doubleValue() * 100);
     }
 
     public static String formatPlayTime(Number seconds) {

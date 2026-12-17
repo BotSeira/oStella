@@ -23,9 +23,9 @@ import xyz.zcraft.ostella.whatif.RankPpModel;
 import xyz.zcraft.ostella.whatif.WhatIfEstimates;
 import xyz.zcraft.ostella.whatif.WhatIfService;
 import xyz.zcraft.osu.model.*;
+import xyz.zcraft.osu.parser.BeatmapAnalyzer;
 import xyz.zcraft.osu.parser.BeatmapParser;
-import xyz.zcraft.osu.parser.OsuParser;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
 import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
 import xyz.zcraft.osu.parser.exception.ParseException;
@@ -852,12 +852,12 @@ public class UserController {
         final Path beatmapPath = CacheService.getBeatmapPath(beatmap.getId());
         final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(beatmapPath);
 
-        DiffSpec diffSpec = OsuParser.getDiffSpecForMods(osuBeatmap, modList);
+        final BeatmapSpecs specs = BeatmapAnalyzer.calculateProperties(osuBeatmap, modList);
 
         return new ReworkedScore(
                 beatmap, beatmapset, score.liveId(), score.rank(), score.combo(), score.accuracy(),
                 score.missCount(), score.count100(), score.count50(), score.count300(), score.mods(),
-                diffSpec.getStar(), score.livePp(), score.localSr(), score.localPp(), score.weight(),
+                specs.difficulty().starRating(), score.livePp(), score.localSr(), score.localPp(), score.weight(),
                 score.endedAt(), score.performanceBreakdown(), score.positionChange()
         );
     }

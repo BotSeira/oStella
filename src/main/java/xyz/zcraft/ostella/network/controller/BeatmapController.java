@@ -2,8 +2,6 @@ package xyz.zcraft.ostella.network.controller;
 
 import com.google.gson.JsonObject;
 import io.javalin.http.Context;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NonNull;
 import xyz.zcraft.ostella.data.BeatmapAnalysisData;
@@ -22,9 +20,8 @@ import xyz.zcraft.osu.model.Score;
 import xyz.zcraft.osu.parser.BeatmapAnalyzer;
 import xyz.zcraft.osu.parser.BeatmapParser;
 import xyz.zcraft.osu.parser.BeatmapPatternAnalyzer;
-import xyz.zcraft.osu.parser.OsuParser;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapPatternAnalysis;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
 import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.data.beatmap.WindowDifficulty;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
@@ -41,7 +38,6 @@ import static xyz.zcraft.ostella.service.CacheService.tryCache;
 import static xyz.zcraft.ostella.util.RequestUtil.*;
 
 public class BeatmapController {
-    private static final Logger LOG = LogManager.getLogger(BeatmapController.class);
     final RenderService renderer;
     final AsyncService executor;
     final TokenManager tokenManager;
@@ -214,15 +210,19 @@ public class BeatmapController {
         try {
             final Path beatmapPath = CacheService.getBeatmapPath(beatmap.getId());
             final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(beatmapPath);
-            DiffSpec diffSpec = OsuParser.getDiffSpecForMap(osuBeatmap, mod);
+            var specs = BeatmapAnalyzer.calculateProperties(osuBeatmap, mod);
 
-            final List<Double> diff = BeatmapAnalyzer.getWindowDifficulties(osuBeatmap, Duration.ofSeconds((long) Math.max(3, (beatmap.getTotalLength() / 50.0))), diffSpec.getMods())
+            final List<Double> diff = BeatmapAnalyzer.getWindowDifficulties(
+                            osuBeatmap,
+                            Duration.ofSeconds((long) Math.max(3, (beatmap.getTotalLength() / 50.0))),
+                            specs.mods()
+                    )
                     .stream()
                     .map(WindowDifficulty::pp)
                     .map(pp -> pp * pp)
                     .toList();
 
-            return renderer.renderBeatmap(beatmap, diffSpec, diff);
+            return renderer.renderBeatmap(beatmap, specs, diff);
         } catch (Exception e) {
             throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
         }
@@ -251,13 +251,13 @@ public class BeatmapController {
                     return beatmap;
                 })
                 .thenCompose(beatmap -> {
-                    final DiffSpec diffSpec;
+                    final BeatmapSpecs diffSpec;
                     final BeatmapPatternAnalysis patterns;
                     try {
                         OsuBeatmap parsed = BeatmapParser.parseBeatmap(
                                 CacheService.getBeatmapPath(beatmap.getId()));
-                        diffSpec = OsuParser.getDiffSpecForMap(parsed, normalizedMods);
-                        patterns = BeatmapPatternAnalyzer.analyze(parsed, diffSpec.getDifficulty());
+                        diffSpec = BeatmapAnalyzer.calculateProperties(parsed, normalizedMods);
+                        patterns = BeatmapPatternAnalyzer.analyze(parsed, diffSpec.attributes());
                     } catch (ParseException e) {
                         throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
                     } catch (AnalyzeException e) {
@@ -273,7 +273,7 @@ public class BeatmapController {
                                 return new BeatmapAnalysisData(
                                         beatmap,
                                         diffSpec,
-                                        diffSpec.getMods().stream().map(ModSettings::format).toList(),
+                                        diffSpec.mods().stream().map(ModSettings::format).toList(),
                                         performance,
                                         patterns);
                             })

@@ -17,7 +17,7 @@ import xyz.zcraft.ostella.network.ErrorCode;
 import xyz.zcraft.ostella.network.controller.UserController;
 import xyz.zcraft.ostella.util.*;
 import xyz.zcraft.osu.model.*;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -263,7 +263,7 @@ public class RenderService implements AutoCloseable {
         return takeScreenshot(finalHtml);
     }
 
-    public byte[] renderBeatmap(BeatmapExtended map, DiffSpec spec, List<Double> diff) {
+    public byte[] renderBeatmap(BeatmapExtended map, BeatmapSpecs spec, List<Double> diff) {
         Context ctx = createContext();
         ctx.setVariable("beatmap", map);
         ctx.setVariable("diff", spec);
@@ -289,11 +289,12 @@ public class RenderService implements AutoCloseable {
         return takeScreenshot(finalHtml);
     }
 
-    public byte[] renderScore(Score score, DiffSpec spec, Double calPp, boolean replayPresent) {
+    public byte[] renderScore(Score score, BeatmapSpecs spec, Double calPp, boolean replayPresent, Double ppFc) {
         Context ctx = createContext();
         ctx.setVariable("score", score);
         ctx.setVariable("diff", spec);
         ctx.setVariable("ppSafe", score.getPp() == null ? calPp : score.getPp());
+        ctx.setVariable("ppFc", ppFc);
         ctx.setVariable("time", Instant.now().truncatedTo(ChronoUnit.SECONDS));
         ctx.setVariable("replayPresent", replayPresent);
 

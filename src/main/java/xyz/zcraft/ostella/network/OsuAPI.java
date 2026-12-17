@@ -57,7 +57,7 @@ public class OsuAPI {
             throws IOException, InterruptedException {
         if (ApiActivity.isBackground()) {
             ApiActivity.checkBackground();
-            HttpRequest bounded = HttpRequest.newBuilder(request, (name, value) -> true)
+            HttpRequest bounded = HttpRequest.newBuilder(request, (_, _) -> true)
                     .timeout(Duration.ofSeconds(30)).build();
             return CLIENT.send(bounded, handler);
         }

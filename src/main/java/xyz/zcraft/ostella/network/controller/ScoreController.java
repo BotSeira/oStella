@@ -25,9 +25,10 @@ import xyz.zcraft.osu.parser.BeatmapAnalyzer;
 import xyz.zcraft.osu.parser.BeatmapParser;
 import xyz.zcraft.osu.parser.BeatmapPatternAnalyzer;
 import xyz.zcraft.osu.parser.OsuParser;
+import xyz.zcraft.osu.parser.data.MapConditions;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapAttributes;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapPatternAnalysis;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
 import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
 import xyz.zcraft.osu.parser.exception.ParseException;
@@ -71,7 +72,7 @@ public class ScoreController {
 
     private static JsonObject mapScoreToJson(TargetScore targetScore) {
         final OsuBeatmap osuBeatmap;
-        final DiffSpec diffSpec;
+        final BeatmapSpecs diffSpec;
 
         final ScoreEntry entry = targetScore.entry();
         final Score score = entry.getScore();
@@ -79,7 +80,7 @@ public class ScoreController {
 
         try {
             osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(score.getBeatmapId()));
-            diffSpec = OsuParser.getDiffSpecForMods(osuBeatmap, score.getMods());
+            diffSpec = BeatmapAnalyzer.calculateProperties(osuBeatmap, score.getMods());
         } catch (Exception e) {
             throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
         }
@@ -88,11 +89,11 @@ public class ScoreController {
         result.add("user", GSON.toJsonTree(user));
         result.add("score", GSON.toJsonTree(score));
         result.addProperty("diff", "%.2f★ (CS %.2f / AR %.2f / OD %.2f / HP %.2f)".formatted(
-                diffSpec.getStar(),
-                diffSpec.getDifficulty().cs(),
-                diffSpec.getDifficulty().ar(),
-                diffSpec.getDifficulty().od(),
-                diffSpec.getDifficulty().hp()
+                diffSpec.difficulty().starRating(),
+                diffSpec.attributes().cs(),
+                diffSpec.attributes().ar(),
+                diffSpec.attributes().od(),
+                diffSpec.attributes().hp()
         ));
         result.addProperty("best_index", entry.getBestIndex());
         result.addProperty("pp_weight", score.getWeight() == null ? 0.0 : score.getWeight().getPercentage());
@@ -192,11 +193,13 @@ public class ScoreController {
     private byte[] renderScore(Score score) {
         try {
             final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(Scores.getBeatmapId(score)));
-            final DiffSpec diffSpec = OsuParser.getDiffSpecForMods(osuBeatmap, score.getMods());
+            final BeatmapSpecs diffSpec = BeatmapAnalyzer.calculateProperties(osuBeatmap, score.getMods());
 
             Double calPp = null;
+            Double ppFc = null;
             try {
                 calPp = OsuParser.estimatePp(score, osuBeatmap);
+                ppFc = OsuParser.getScoreAttributes(osuBeatmap, MapConditions.builder().accuracy(score.getAccuracy()).fc(true).build()).performance().pp();
             } catch (AnalyzeException e) {
                 LOG.error("Failed to estimate pp for score id: {}", score.getId(), e);
             }
@@ -209,7 +212,7 @@ public class ScoreController {
 
             final boolean replayPresent = (score.getHasReplay() != null && score.getHasReplay()) || CacheService.hasReplayCache(score.getId());
 
-            return renderer.renderScore(score, diffSpec, calPp, replayPresent);
+            return renderer.renderScore(score, diffSpec, calPp, replayPresent, ppFc);
         } catch (ParseException e) {
             throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
         } catch (AnalyzeException e) {
@@ -776,31 +779,33 @@ public class ScoreController {
         putResult(ctx, result);
     }
 
+//    public void getReplayInfo(@NotNull Context ctx) {
+//        final long scoreId = requirePathLong(ctx, "scoreId");
+//
+//        ctx.future(() -> executor.enqueueAsync(() -> OsuAPI.getScore(tokenManager.getTokenData(), scoreId))
+//                .thenCompose(score -> {
+//                    if (score.getHasReplay() == null || !score.getHasReplay()) {
+//                        throw new ApiException(ErrorCode.REPLAY_UNAVAILABLE);
+//                    }
+//                    return router.replayController.getReplayFuture(score.getId())
+//                            .thenApply(replayPath -> {
+//                                try {
+//                                    final OsuReplay osuReplay = ReplayParser.parseReplay(replayPath);
+//                                    osuReplay.replayInfo()
+//                                } catch (ParseException e) {
+//                                    throw new ApiException(ErrorCode.REPLAY_PARSE_FAILED);
+//                                }
+//                            });
+//                })
+//        );
+//    }
+
     private record ModSet(Set<String> acronyms) {
         public boolean has(Collection<String> acronyms) {
             return this.acronyms.containsAll(acronyms);
         }
 
         public boolean has(String acronyms) {
-            if (acronyms.length() % 2 != 0) {
-                throw new IllegalArgumentException("Invalid mod string: " + acronyms);
-            }
-
-            List<String> result = new ArrayList<>();
-
-            for (int i = 0; i < acronyms.length(); i += 2) {
-                result.add(acronyms.substring(i, i + 2));
-            }
-
-            return this.has(result);
-        }
-
-
-        public boolean is(Collection<String> acronyms) {
-            return this.acronyms.containsAll(acronyms) && this.acronyms.size() == acronyms.size();
-        }
-
-        public boolean is(String acronyms) {
             if (acronyms.length() % 2 != 0) {
                 throw new IllegalArgumentException("Invalid mod string: " + acronyms);
             }

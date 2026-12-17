@@ -401,6 +401,7 @@
             overflow: visible;
         }
 
+        /*noinspection CssUnusedSymbol*/
         .bottom-footer {
             margin-top: 16px;
             display: flex;
@@ -481,7 +482,7 @@
          style="background-image: url('https://assets.ppy.sh/beatmaps/2414617/covers/slimcover.jpg?1755447546');"
          th:style="'background-image: url(' + ${cache.getImageSrc(score.getBeatmapset().getCovers().getSlimcover())} + ');'">
         <div class="hero-overlay">
-            <div class="mod-badges" th:if="${diff.isModded()}">
+            <div class="mod-badges" th:if="${DiffSpecs.isModded(diff)}">
                 <div class="mod-badge" th:each="amod : ${score.getMods()}">
                     <svg class="mod-back" fill="#ff6666" height="50" th:style="'fill: ' + ${Mods.getColorHex(amod)}"
                          viewBox="0 -14 100 100" width="50">
@@ -527,7 +528,7 @@
     <div class="diff-row">
         <div class="diff-badge" th:style="'background: ' + ${DiffSpecs.getDiffColor(diff)} + ';'">
             <span th:style="'color: ' + ${DiffSpecs.getDiffTextColor(diff)}"
-                  th:text="'★' + ${Osu.formatStarRating(diff.getStar())}">★6.84</span>
+                  th:text="'★' + ${Osu.formatStarRating(diff.difficulty().starRating())}">★6.84</span>
         </div>
         <div class="diff-name" th:style="'color: ' + ${DiffSpecs.getDiffColorReadable(diff)}"
              th:text="${score.getBeatmap().getVersion()}">Example Difficulty
@@ -550,7 +551,7 @@
                      th:text="${score.getPp() != null ? #numbers.formatDecimal(score.getPp(), 1, 1) + 'pp' : '--pp'}">
                     340.2pp
                 </div>
-                <div class="data-sub" th:text="'MAX ' + ${#numbers.formatDecimal(diff.getPpSS(), 1, 1)} + 'pp'">
+                <div class="data-sub" th:text="'MAX ' + ${#numbers.formatDecimal(diff.pp().ss(), 1, 1)} + 'pp'">
                     MAX 1234.56pp
                 </div>
             </div>
@@ -558,7 +559,7 @@
             <div class="data-block" style="align-items: center; text-align: center;">
                 <div class="data-label">Combo</div>
                 <div class="data-primary" th:text="${score.getMaxCombo()} + 'x'">850x</div>
-                <div class="data-sub" th:text="'MAX ' + ${diff.getMaxCombo()} + 'x'">MAX 999x</div>
+                <div class="data-sub" th:text="'MAX ' + ${diff.difficulty().maxCombo()} + 'x'">MAX 999x</div>
             </div>
 
             <div class="data-block" style="align-items: flex-end; text-align: right;">
@@ -576,26 +577,26 @@
             <div class="map-stat-group">
                 <span class="map-stat-label">CS</span>
                 <span class="map-stat-value"
-                      th:text="${#numbers.formatDecimal(diff.getDifficulty().cs(), 1, 2)}">4.00</span>
+                      th:text="${#numbers.formatDecimal(diff.attributes().cs(), 1, 2)}">4.00</span>
             </div>
             <div class="map-stat-group">
                 <span class="map-stat-label">AR</span>
                 <span class="map-stat-value"
-                      th:text="${#numbers.formatDecimal(diff.getDifficulty().ar(), 1, 2)}">9.30</span>
+                      th:text="${#numbers.formatDecimal(diff.attributes().ar(), 1, 2)}">9.30</span>
             </div>
             <div class="map-stat-group">
                 <span class="map-stat-label">OD</span>
                 <span class="map-stat-value"
-                      th:text="${#numbers.formatDecimal(diff.getDifficulty().od(), 1, 2)}">8.00</span>
+                      th:text="${#numbers.formatDecimal(diff.attributes().od(), 1, 2)}">8.00</span>
             </div>
             <div class="map-stat-group">
                 <span class="map-stat-label">HP</span>
                 <span class="map-stat-value"
-                      th:text="${#numbers.formatDecimal(diff.getDifficulty().hp(), 1, 2)}">7.00</span>
+                      th:text="${#numbers.formatDecimal(diff.attributes().hp(), 1, 2)}">7.00</span>
             </div>
             <div class="map-stat-group" style="margin-left: auto;">
                 <span class="map-stat-label">BPM</span>
-                <span class="map-stat-value" th:text="${#numbers.formatInteger(diff.getBpm(), 1)}">200</span>
+                <span class="map-stat-value" th:text="${#numbers.formatInteger(diff.bpm(), 1)}">200</span>
             </div>
         </div>
     </div>
@@ -1006,9 +1007,9 @@
     const hitErrors = /*[[${hitErrors}]]*/ [
         3, 10, -4, 29, 16, 10, -39, -14, -7, 7, 7, 21, 32, 14, -25, -7, -3, 1, 2, 10, 19, 9, -25, -15, 2, 12, 15, 18, 24, 26, 21, 21, 22, 33, 8, -7, -28, -8, 10, 18, 37, 9, -14, 2, 8, 16, 39, 8, 7, -24, 7, -5, -6, 6, 6, 17, 31, 5, 10, 6, 55, -20, -8, 9, -6, -17, -23, -48, -8, -55, -20, -17, -16, -10, -22, -27, -20, -34, 3, 18, -2, -12, 4, 14, 26, -73, -31, -33, -26, -6, 0, -6, 13, 9, 15, 15, 32, 14, 7, 8, 4, -3, -3, 1, 16, 19, 27, 45, 50, 61, 68, 70, 91, 75, 56, 48, 66, 0, -12, -17, -15, -6, -5, 6, 8, 17, 11, 24, -8, 14, 0, 27, -20, 5, -11, 23, -16, -4, 6, 1, -6, -9, -2, 0, -8, 1, 10, -27, -9, 0, -12, -8, -4, -11, -13, -10, -6, -5, 7, 22, 24, -1, -2, -5, -3, -15, -10, -8, 9, 25, 19, 17, -20, 21, 31, -15, -1, -16, 37, -3, 5, 25, 0
     ];
-    const window300 = /*[[${diff.getPerfectWindow()}]]*/ 28.5;
-    const window100 = /*[[${diff.getOkWindow()}]]*/ 71.5;
-    const window50 = /*[[${diff.getMehWindow()}]]*/ 114.5;
+    const window300 = /*[[${diff.attributes().getPerfectWindow()}]]*/ 28.5;
+    const window100 = /*[[${diff.attributes().getOkWindow()}]]*/ 71.5;
+    const window50 = /*[[${diff.attributes().getMehWindow()}]]*/ 114.5;
 
     function getColorForError(errVal) {
         if (errVal === 0) return '#ffffff';
@@ -1096,7 +1097,7 @@
         [5.745133, 41.538405], [2.803120, 41.203994], [0.845454, 45.600521], [3.316726, 68.691177], [3.405610, 39.051369], [3.581791, 40.933352], [3.427709, 38.473104], [4.645075, 41.900024], [1.496989, 38.525305]
     ];
 
-    const radius = /*[[${diff.getCircleRadius()}]]*/ 38.70;
+    const radius = /*[[${diff.attributes().getCircleRadiusInPixel()}]]*/ 38.70;
 
     const N = 39;
 

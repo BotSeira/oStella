@@ -2,7 +2,7 @@ package xyz.zcraft.ostella.data;
 
 import xyz.zcraft.ostella.network.PerfPlusApi;
 import xyz.zcraft.osu.model.Score;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
 import xyz.zcraft.osu.parser.data.replay.ReplayAnalyze;
 
 import java.util.LinkedHashMap;
@@ -11,7 +11,7 @@ import java.util.Map;
 
 public record ScoreAnalysisData(
         Score score,
-        DiffSpec diffSpec,
+        BeatmapSpecs diffSpec,
         List<Long> hitErrors,
         List<double[]> hitPositions,
         List<double[]> hitPositionsAbsolute,

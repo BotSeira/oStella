@@ -25,6 +25,15 @@ public class UserStatisticsStore {
                 """;
         try (Statement statement = connection.createStatement()) {
             statement.execute(userStatSql);
+            // Legacy snapshots stored hit_accuracy in percent, including values below 1%.
+            int version;
+            try (var row = statement.executeQuery("PRAGMA user_version")) {
+                version = row.next() ? row.getInt(1) : 0;
+            }
+            if (version == 0) {
+                statement.executeUpdate("UPDATE user_statistics_osu SET accuracy = accuracy / 100.0");
+                statement.execute("PRAGMA user_version = 1");
+            }
             statement.executeUpdate("UPDATE user_statistics_osu SET updated_at = COALESCE(unixepoch(updated_at) * 1000, 0) WHERE typeof(updated_at) = 'text'");
             statement.executeUpdate("DELETE FROM user_statistics_osu WHERE user_id <= 0 OR global_rank <= 0 OR pp <= 0");
             statement.execute("CREATE INDEX IF NOT EXISTS user_statistics_pp ON user_statistics_osu(pp)");

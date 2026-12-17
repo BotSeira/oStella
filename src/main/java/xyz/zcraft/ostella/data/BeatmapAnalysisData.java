@@ -3,14 +3,14 @@ package xyz.zcraft.ostella.data;
 import xyz.zcraft.ostella.network.PerfPlusApi;
 import xyz.zcraft.osu.model.BeatmapExtended;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapPatternAnalysis;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
 
 import java.util.Comparator;
 import java.util.List;
 
 public record BeatmapAnalysisData(
         BeatmapExtended beatmap,
-        DiffSpec diff,
+        BeatmapSpecs diff,
         List<String> mods,
         PerfPlusApi.PerformancePlus performance,
         BeatmapPatternAnalysis patterns
@@ -57,10 +57,6 @@ public record BeatmapAnalysisData(
 
     public PatternView primaryType() {
         return patternView(patterns.primaryType());
-    }
-
-    public AimPatternView primaryAimType() {
-        return aimPatternView(patterns.primaryAimType());
     }
 
     public List<PatternView> types() {

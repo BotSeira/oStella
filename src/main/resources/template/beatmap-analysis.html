@@ -362,6 +362,7 @@
             align-content: center;
         }
 
+        /*noinspection CssUnusedSymbol*/
         .footer {
             display: flex;
             justify-content: space-between;
@@ -420,7 +421,7 @@
     <div class="diff-row">
         <span class="diff-badge"
               th:style="${'background:' + DiffSpecs.getDiffColor(diff) + ';color:' + DiffSpecs.getDiffTextColor(diff) + ';'}"
-              th:text="${'★' + Osu.formatStarRating(diff.getStar())}">★6.84</span>
+              th:text="${'★' + Osu.formatStarRating(diff.difficulty().starRating())}">★6.84</span>
         <span class="diff-name" th:style="${'color:' + DiffSpecs.getDiffColor(diff) + ';'}"
               th:text="${beatmap.getVersion()}">Insane</span>
         <span class="map-id" th:text="${'M' + beatmap.getId()}">M123456</span>
@@ -429,23 +430,23 @@
     <div class="stats-strip">
         <div class="stat">
             <div class="stat-label">CS</div>
-            <div class="stat-value" th:text="${#numbers.formatDecimal(diff.getDifficulty().cs(),1,2)}">4.00</div>
+            <div class="stat-value" th:text="${#numbers.formatDecimal(diff.attributes().cs(),1,2)}">4.00</div>
         </div>
         <div class="stat">
             <div class="stat-label">AR</div>
-            <div class="stat-value" th:text="${#numbers.formatDecimal(diff.getDifficulty().ar(),1,2)}">9.30</div>
+            <div class="stat-value" th:text="${#numbers.formatDecimal(diff.attributes().ar(),1,2)}">9.30</div>
         </div>
         <div class="stat">
             <div class="stat-label">OD</div>
-            <div class="stat-value" th:text="${#numbers.formatDecimal(diff.getDifficulty().od(),1,2)}">8.50</div>
+            <div class="stat-value" th:text="${#numbers.formatDecimal(diff.attributes().od(),1,2)}">8.50</div>
         </div>
         <div class="stat">
             <div class="stat-label">HP</div>
-            <div class="stat-value" th:text="${#numbers.formatDecimal(diff.getDifficulty().hp(),1,2)}">6.00</div>
+            <div class="stat-value" th:text="${#numbers.formatDecimal(diff.attributes().hp(),1,2)}">6.00</div>
         </div>
         <div class="stat">
             <div class="stat-label">BPM</div>
-            <div class="stat-value" th:text="${#numbers.formatDecimal(diff.getBpm(),1,0)}">180</div>
+            <div class="stat-value" th:text="${#numbers.formatDecimal(diff.bpm(),1,0)}">180</div>
         </div>
         <div class="stat">
             <div class="stat-label">Length</div>

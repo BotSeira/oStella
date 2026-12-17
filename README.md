@@ -216,6 +216,10 @@ within the `days` window. The estimated PP change for that window and the
 deranked PP, rank projection, and category totals use the complete underlying
 lists. The `X-Score-Ids` header contains only the returned scores.
 
+Score `accuracy` and user `statistics.accuracy` use ratios in JSON.
+For example, 91.78% is returned as `0.9178`. Filter and condition inputs still use percentages.
+Beatmap `accuracy` is OD and performance breakdown `accuracy` is measured in PP.
+
 ### Hypothetical PP updates
 
 `POST /beatmaps/pp` calculates a single map's PP without a user ID or BP lookup. It accepts

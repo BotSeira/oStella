@@ -1,6 +1,8 @@
 package xyz.zcraft.ostella.service;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import lombok.Getter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -105,11 +107,24 @@ public class PpCalculatorService implements AutoCloseable {
 
         var output = outputRaw.substring(outputRaw.indexOf("{"));
 
-        final ProfileCalculation profileCalculation = GSON.fromJson(output, ProfileCalculation.class);
+        JsonObject profile = JsonParser.parseString(output).getAsJsonObject();
+        if (profile.has("Scores") && profile.get("Scores").isJsonArray()) {
+            for (var score : profile.getAsJsonArray("Scores")) {
+                normalizeAccuracy(score.getAsJsonObject(), "Accuracy");
+            }
+        }
+        final ProfileCalculation profileCalculation = GSON.fromJson(profile, ProfileCalculation.class);
 
         LOG.info("Calculation completed for user {} with {} scores", uid, profileCalculation.scores().size());
 
         return profileCalculation;
+    }
+
+    // The CLI uses percentages for scores, but performance breakdowns use PP.
+    private static void normalizeAccuracy(JsonObject score, String key) {
+        if (score.has(key) && !score.get(key).isJsonNull()) {
+            score.addProperty(key, score.get(key).getAsBigDecimal().movePointLeft(2));
+        }
     }
 
     public CalculatedSingleScore calculateSingleScore(
@@ -126,7 +141,7 @@ public class PpCalculatorService implements AutoCloseable {
                 "--goods", String.valueOf(goods),
                 "--misses", String.valueOf(misses),
                 "--misses", String.valueOf(misses),
-                "--accuracy", String.valueOf(accuracy),
+                "--accuracy", String.valueOf(accuracy * 100),
                 "--combo", String.valueOf(combo),
                 "--large-tick-misses", String.valueOf(largeTickMisses),
                 "--slider-tail-misses", String.valueOf(sliderTailMisses),
@@ -171,7 +186,11 @@ public class PpCalculatorService implements AutoCloseable {
 
         var output = outputRaw.substring(outputRaw.indexOf("{"));
 
-        final CalculatedSingleScore calc = GSON.fromJson(output, CalculatedSingleScore.class);
+        JsonObject result = JsonParser.parseString(output).getAsJsonObject();
+        if (result.has("score") && result.get("score").isJsonObject()) {
+            normalizeAccuracy(result.getAsJsonObject("score"), "accuracy");
+        }
+        final CalculatedSingleScore calc = GSON.fromJson(result, CalculatedSingleScore.class);
 
         LOG.info("Calculation completed on beatmap {}", calc.score().beatmapId());
 

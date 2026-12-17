@@ -26,11 +26,10 @@ import xyz.zcraft.ostella.util.TokenManager;
 import xyz.zcraft.ostella.util.WeightedRandom;
 import xyz.zcraft.osu.model.BeatmapExtended;
 import xyz.zcraft.osu.model.Mod;
-import xyz.zcraft.osu.model.ModSettings;
 import xyz.zcraft.osu.model.Score;
 import xyz.zcraft.osu.parser.*;
 import xyz.zcraft.osu.parser.data.PerformanceState;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
 import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.data.beatmap.WindowDifficulty;
 import xyz.zcraft.osu.parser.data.replay.HitEvent;
@@ -122,12 +121,6 @@ public class AnalyzeController {
     }
 
     public static List<double[]> calculateRealtimePp(
-            OsuBeatmap beatmap, ReplayAnalyze analyze, String mods, Long finalMaxCombo
-    ) throws AnalyzeException {
-        return calculateRealtimePp(beatmap, analyze, ModSettings.parse(mods), finalMaxCombo);
-    }
-
-    public static List<double[]> calculateRealtimePp(
             OsuBeatmap beatmap, ReplayAnalyze analyze, List<Mod> mods, Long finalMaxCombo
     ) throws AnalyzeException {
         final List<HitEvent> events = analyze.events();
@@ -185,13 +178,6 @@ public class AnalyzeController {
         }
 
         return realtimePp;
-    }
-
-    public static PerformanceState calculateFinalState(
-            List<HitEvent> events, int objectCount, int replaceMissIndex
-    ) {
-        return calculateFinalState(events, objectCount,
-                event -> event.objectIndex() == replaceMissIndex);
     }
 
     /**
@@ -406,10 +392,10 @@ public class AnalyzeController {
                             .header("X-Score-Id", ScoreId.format(score));
 
                     final OsuBeatmap osuBeatmap;
-                    final DiffSpec diffSpec;
+                    final BeatmapSpecs diffSpec;
                     try {
                         osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(beatmap.getId()));
-                        diffSpec = OsuParser.getDiffSpecForMods(osuBeatmap, score.getMods());
+                        diffSpec = BeatmapAnalyzer.calculateProperties(osuBeatmap, score.getMods());
 
                         Router.ensurePp(score, osuBeatmap);
                     } catch (ParseException e) {
@@ -460,7 +446,7 @@ public class AnalyzeController {
                             .filter(e -> e.eventType() == HitEvent.EventType.HIT_CIRCLE || e.eventType() == HitEvent.EventType.SLIDER_HEAD)
                             .map(HitEvent::aimBias)
                             .filter(Objects::nonNull)
-                            .filter(b -> b.distance() < diffSpec.getDifficulty().getCircleRadiusInPixel() * 1.2).toList();
+                            .filter(b -> b.distance() < diffSpec.attributes().getCircleRadiusInPixel() * 1.2).toList();
 
                     final List<double[]> missPosAbs = misses.stream()
                             .map(b -> new double[]{b.theta(), b.distance()})
@@ -476,7 +462,10 @@ public class AnalyzeController {
                             .map(b -> b.distance() * (Math.abs(b.theta() - Math.PI) >= (Math.PI / 2) ? 1 : -1))
                             .toList();
 
-                    final double aimBias = aimBiases.isEmpty() ? 0.0 : (aimBiases.stream().reduce(0.0, Double::sum) / aimBiases.size() / diffSpec.getDifficulty().getCircleRadiusInPixel());
+                    final double aimBias = aimBiases.isEmpty()
+                            ? 0.0
+                            : (aimBiases.stream().reduce(0.0, Double::sum)
+                            / aimBiases.size() / diffSpec.attributes().getCircleRadiusInPixel());
 
                     final double avgTimingError = hitErrors.isEmpty() ? 0.0 : (hitErrors.stream().reduce(0L, Long::sum) / (double) hitErrors.size());
                     final PerformanceGraphData performanceGraph;

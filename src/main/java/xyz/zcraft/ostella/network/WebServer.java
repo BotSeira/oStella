@@ -83,6 +83,7 @@ public class WebServer implements Closeable {
                     .post("/scores/random/users/{userId}/weights", router.scoreController::randomScoreFromUsersWeights)
                     .get("/scores/{scoreId}", router.scoreController::getScoreById)
                     .delete("/scores/{scoreId}", router.scoreController::removeScoreById)
+//                    .get("/scores/{scoreId}/replay/info", router.scoreController::getReplayInfo)
                     .get("/scores/{scoreId}/analysis", router.analyzeController::getScoreAnalysisById)
                     .get("/scores/{scoreId}/highlight", router.analyzeController::getScoreHighlight)
                     .get("/scores/{scoreId}/misses", router.analyzeController::getMisses)
@@ -115,10 +116,6 @@ public class WebServer implements Closeable {
 
                     .get("/whatif", router.whatIfController::estimate)
                     .get("/daily", router::getDaily)
-                    .get("/challenges/beatmapsets/{beatmapsetId}", router.challengeController::beatmapset)
-                    .get("/challenges/beatmaps/{beatmapId}", router.challengeController::beatmap)
-                    .get("/challenges/users/{userId}/skill", router.challengeController::skill)
-                    .get("/challenges/scores/{scoreId}", router.challengeController::score)
                     .get("/health", router::getServerStatus)
                     .post("/cache/control", router::controlCache)
 
@@ -215,10 +212,6 @@ public class WebServer implements Closeable {
         );
     }
 
-    public boolean requestTokenRenewal() {
-        return router.tokenManager.requestRenewal();
-    }
-
     public int replayQueueSize() {
         return router.replayService.getQueueSize();
     }
@@ -233,10 +226,6 @@ public class WebServer implements Closeable {
 
     public void setAutoCache(xyz.zcraft.ostella.service.AutoCacheService.Type type, boolean enabled) {
         router.autoCache.setEnabled(type, enabled);
-    }
-
-    public int clearCache(CacheService.CacheArea area) {
-        return CacheService.clear(area);
     }
 
     public xyz.zcraft.ostella.cache.CacheControlResult controlCache(

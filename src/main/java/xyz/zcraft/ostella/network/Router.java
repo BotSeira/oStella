@@ -51,7 +51,6 @@ public class Router implements Closeable {
     final AnalyzeController analyzeController;
     final MultiplayerController multiplayerController;
     final UserController userController;
-    final ChallengeController challengeController;
     final AddPpController addPpController;
     final WhatIfController whatIfController;
     @Getter
@@ -81,7 +80,6 @@ public class Router implements Closeable {
         this.analyzeController = new AnalyzeController(this);
         this.multiplayerController = new MultiplayerController(this);
         this.userController = new UserController(this);
-        this.challengeController = new ChallengeController(this);
         this.addPpController = new AddPpController(this);
 
         this.replayService = new ReplayService(conf);
@@ -230,7 +228,7 @@ public class Router implements Closeable {
             JsonObject scoreObj = new JsonObject();
             scoreObj.addProperty("username", score.getUser().getUsername());
             scoreObj.addProperty("rank", score.getRank());
-            scoreObj.addProperty("accuracy", String.format("%.2f%%", score.getAccuracy() * 100));
+            scoreObj.addProperty("accuracy", score.getAccuracy());
             scoreObj.addProperty("pp", String.format("%.2fpp", score.getPp()));
             scoreObj.addProperty("id", ScoreId.format(score));
             scoresArr.add(scoreObj);

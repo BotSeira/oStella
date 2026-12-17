@@ -385,6 +385,7 @@
             color: #ef5350;
         }
 
+        /*noinspection CssUnusedSymbol*/
         .bottom-footer {
             margin-top: 16px;
             display: flex;
@@ -416,6 +417,15 @@
             overflow-wrap: anywhere;
             clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%);
         }
+
+        #ppSub {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 2px;
+            border-left: 1px solid white;
+            padding-left: 10px;
+        }
     </style>
 </head>
 <body>
@@ -425,7 +435,7 @@
          style="background-image: url('https://assets.ppy.sh/beatmaps/98842/covers/cover.jpg?1622065270');"
          th:style="'background-image: url(' + ${cache.getImageSrc(score.getBeatmapset().getCovers().getCover())} + ');'">
         <div class="hero-overlay">
-            <div class="mod-badges" th:if="${diff.isModded()}">
+            <div class="mod-badges" th:if="${DiffSpecs.isModded(diff)}">
                 <div class="mod-badge" th:each="amod : ${score.getMods()}">
                     <svg class="mod-back" fill="#ff6666" height="55" th:style="'fill: ' + ${Mods.getColorHex(amod)}"
                          viewBox="0 -14 100 100" width="55">
@@ -501,12 +511,12 @@
             <div class="diff-row">
                 <div class="diff-badge" th:style="'background: ' + ${DiffSpecs.getDiffColor(diff)} + ';'">
                     <span th:style="'color: ' + ${DiffSpecs.getDiffTextColor(diff)}"
-                          th:text="${'★' + Osu.formatStarRating(diff.getStar())}">★6.84</span>
+                          th:text="${'★' + Osu.formatStarRating(diff.difficulty().starRating())}">★6.84</span>
                 </div>
 
                 <span class="spec-diff"
-                      th:classappend="${'spec-diff' + DiffSpecs.getDiffChangeClassSuffix(diff.getStar() - score.getBeatmap().getDifficultyRating())}"
-                      th:text="${DiffSpecs.getDiffChangeStr(diff.getStar() - score.getBeatmap().getDifficultyRating())}">▲1.23
+                      th:classappend="${'spec-diff' + DiffSpecs.getDiffChangeClassSuffix(diff.difficulty().starRating() - score.getBeatmap().getDifficultyRating())}"
+                      th:text="${DiffSpecs.getDiffChangeStr(diff.difficulty().starRating() - score.getBeatmap().getDifficultyRating())}">▲1.23
                 </span>
 
                 <div class="diff-name" th:style="'color: ' + ${DiffSpecs.getDiffColorReadable(diff)}"
@@ -526,10 +536,10 @@
             <div class="map-stat-group">
                 <span class="map-stat-label">CS</span>
                 <span class="map-stat-value"
-                      th:text="${#numbers.formatDecimal(diff.getDifficulty().cs(), 1, 2)}">4.00</span>
+                      th:text="${#numbers.formatDecimal(diff.attributes().cs(), 1, 2)}">4.00</span>
                 <span class="spec-diff"
-                      th:classappend="${'spec-diff' + DiffSpecs.getDiffChangeClassSuffix(diff.getDifficulty().cs() - score.getBeatmap().getCs())}"
-                      th:text="${DiffSpecs.getDiffChangeStr(diff.getDifficulty().cs() - score.getBeatmap().getCs())}">▲1.20</span>
+                      th:classappend="${'spec-diff' + DiffSpecs.getDiffChangeClassSuffix(diff.attributes().cs() - score.getBeatmap().getCs())}"
+                      th:text="${DiffSpecs.getDiffChangeStr(diff.attributes().cs() - score.getBeatmap().getCs())}">▲1.20</span>
             </div>
             <span class="map-stat-sub" th:text="${DiffSpecs.getCSString(diff)}">30px</span>
         </div>
@@ -537,10 +547,10 @@
             <div class="map-stat-group">
                 <span class="map-stat-label">AR</span>
                 <span class="map-stat-value"
-                      th:text="${#numbers.formatDecimal(diff.getDifficulty().ar(), 1, 2)}">9.30</span>
+                      th:text="${#numbers.formatDecimal(diff.attributes().ar(), 1, 2)}">9.30</span>
                 <span class="spec-diff"
-                      th:classappend="${'spec-diff' + DiffSpecs.getDiffChangeClassSuffix(diff.getDifficulty().ar() - score.getBeatmap().getAr())}"
-                      th:text="${DiffSpecs.getDiffChangeStr(diff.getDifficulty().ar() - score.getBeatmap().getAr())}">▲1.20</span>
+                      th:classappend="${'spec-diff' + DiffSpecs.getDiffChangeClassSuffix(diff.attributes().ar() - score.getBeatmap().getAr())}"
+                      th:text="${DiffSpecs.getDiffChangeStr(diff.attributes().ar() - score.getBeatmap().getAr())}">▲1.20</span>
             </div>
             <span class="map-stat-sub" th:text="${DiffSpecs.getARString(diff)}">233ms</span>
         </div>
@@ -548,10 +558,10 @@
             <div class="map-stat-group">
                 <span class="map-stat-label">OD</span>
                 <span class="map-stat-value"
-                      th:text="${#numbers.formatDecimal(diff.getDifficulty().od(), 1, 2)}">8.00</span>
+                      th:text="${#numbers.formatDecimal(diff.attributes().od(), 1, 2)}">8.00</span>
                 <span class="spec-diff"
-                      th:classappend="${'spec-diff' + DiffSpecs.getDiffChangeClassSuffix(diff.getDifficulty().od() - score.getBeatmap().getAccuracy())}"
-                      th:text="${DiffSpecs.getDiffChangeStr(diff.getDifficulty().od() - score.getBeatmap().getAccuracy())}">▲1.20</span>
+                      th:classappend="${'spec-diff' + DiffSpecs.getDiffChangeClassSuffix(diff.attributes().od() - score.getBeatmap().getAccuracy())}"
+                      th:text="${DiffSpecs.getDiffChangeStr(diff.attributes().od() - score.getBeatmap().getAccuracy())}">▲1.20</span>
             </div>
             <span class="map-stat-sub" th:text="${DiffSpecs.getODString(diff)}">50ms</span>
         </div>
@@ -559,20 +569,20 @@
             <div class="map-stat-group">
                 <span class="map-stat-label">HP</span>
                 <span class="map-stat-value"
-                      th:text="${#numbers.formatDecimal(diff.getDifficulty().hp(), 1, 2)}">7.00</span>
+                      th:text="${#numbers.formatDecimal(diff.attributes().hp(), 1, 2)}">7.00</span>
                 <span class="spec-diff"
-                      th:classappend="${'spec-diff' + DiffSpecs.getDiffChangeClassSuffix(diff.getDifficulty().hp() - score.getBeatmap().getDrain())}"
-                      th:text="${DiffSpecs.getDiffChangeStr(diff.getDifficulty().hp() - score.getBeatmap().getDrain())}">▲1.20</span>
+                      th:classappend="${'spec-diff' + DiffSpecs.getDiffChangeClassSuffix(diff.attributes().hp() - score.getBeatmap().getDrain())}"
+                      th:text="${DiffSpecs.getDiffChangeStr(diff.attributes().hp() - score.getBeatmap().getDrain())}">▲1.20</span>
             </div>
             <span class="map-stat-sub" th:text="${DiffSpecs.getHPString(diff)}">qwq</span>
         </div>
         <div class="map-stat-block" style="margin-left: auto;">
             <div class="map-stat-group">
                 <span class="map-stat-label">BPM</span>
-                <span class="map-stat-value" th:text="${#numbers.formatInteger(diff.getBpm(), 1)}">200</span>
+                <span class="map-stat-value" th:text="${#numbers.formatInteger(diff.bpm(), 1)}">200</span>
                 <span class="spec-diff"
-                      th:classappend="${'spec-diff' + DiffSpecs.getDiffChangeClassSuffix(diff.getBpm() - score.getBeatmap().getBpm())}"
-                      th:text="${DiffSpecs.getIntDiffChangeStr(diff.getBpm() - score.getBeatmap().getBpm())}">▲100</span>
+                      th:classappend="${'spec-diff' + DiffSpecs.getDiffChangeClassSuffix(diff.bpm() - score.getBeatmap().getBpm())}"
+                      th:text="${DiffSpecs.getIntDiffChangeStr(diff.bpm() - score.getBeatmap().getBpm())}">▲100</span>
             </div>
             <div class="map-stat-group" style="margin-top: -2px;">
                 <span class="map-stat-label">LEN</span>
@@ -591,11 +601,18 @@
                      th:text="${ppSafe != null ? #numbers.formatDecimal(ppSafe, 1, 1) : '--'} + 'pp'">
                     412.5pp
                 </div>
-                <span style="font-size: 1.2em;"
-                      th:if="${diff != null}"
-                      th:text="' / ' + ${#numbers.formatDecimal(diff.getPpSS(), 1, 1)} + 'pp'">
-                     / 1234.56pp
-                </span>
+                <div id="ppSub">
+                    <span style="font-size: 1.2em;"
+                          th:if="${diff != null}"
+                          th:text="'FC ' + ${#numbers.formatDecimal(ppFc, 1, 1)} + 'pp'">
+                     FC 1234.56pp
+                    </span>
+                    <span style="font-size: 1.2em;"
+                          th:if="${diff != null}"
+                          th:text="'SS ' + ${#numbers.formatDecimal(diff.pp().ss(), 1, 1)} + 'pp'">
+                     SS 1234.56pp
+                    </span>
+                </div>
             </div>
 
             <div class="data-sub">
@@ -627,8 +644,8 @@
                 98.50%
             </div>
             <div class="data-sub">
-                <span th:text="${score.getMaxCombo()} + 'x / ' + ${diff.getMaxCombo()} + 'x'">850x / 908x</span>
-                <span class="fc-badge" th:if="${score.getMaxCombo() == diff.getMaxCombo()}">PFC</span>
+                <span th:text="${score.getMaxCombo()} + 'x / ' + ${diff.difficulty().maxCombo()} + 'x'">850x / 908x</span>
+                <span class="fc-badge" th:if="${score.getMaxCombo() == diff.difficulty().maxCombo()}">PFC</span>
             </div>
         </div>
 

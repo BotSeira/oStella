@@ -36,7 +36,7 @@ public record UserStatRecord(
                 user.getId(),
                 statistics.getPp(),
                 statistics.getGlobalRank(),
-                statistics.getHitAccuracy() == null ? 0 : statistics.getHitAccuracy(),
+                statistics.getAccuracy() == null ? 0 : statistics.getAccuracy(),
                 statistics.getPlayCount() == null ? 0 : statistics.getPlayCount(),
                 statistics.getPlayTime() == null ? 0 : statistics.getPlayTime(),
                 statistics.getTotalScore() == null ? 0 : statistics.getTotalScore(),

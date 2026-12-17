@@ -9,12 +9,13 @@ import xyz.zcraft.ostella.util.Scores;
 import xyz.zcraft.osu.model.*;
 import xyz.zcraft.osu.parser.*;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapPatternAnalysis;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
 import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.data.replay.OsuReplay;
 import xyz.zcraft.osu.parser.data.replay.ReplayAnalyze;
 import xyz.zcraft.osu.parser.util.UrEstimator;
 
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -112,9 +113,11 @@ public final class ScoreFilter {
 
         double numericValue = field == Field.LENGTH ? parseDuration(value) : parseNumber(value, token);
         validateRange(field, numericValue);
+        String displayValue = formatValue(field, numericValue);
+        if (field == Field.ACCURACY) numericValue = BigDecimal.valueOf(numericValue).movePointLeft(2).doubleValue();
         return new ScoreFilter(
                 field, operator, numericValue, Set.of(), null,
-                field.label + " " + operator.display + " " + formatValue(field, numericValue), replayProvider
+                field.label + " " + operator.display + " " + displayValue, replayProvider
         );
     }
 
@@ -317,7 +320,7 @@ public final class ScoreFilter {
             case BPM -> formatNumber(value) + " BPM";
             case MISS -> formatNumber(value) + " miss";
             case SCORE, AR, CS, HP, OD -> formatNumber(value);
-            case UR -> formatNumber(value, 2);
+            case UR -> formatDouble(value);
             case MODS, RANK, ANY, TITLE, ARTIST, MAPPER, GENRE, LANGUAGE, TAG, TYPE, SOURCE,
                  NSFW, VIDEO, STORYBOARD, FULL_COMBO, REPLAY, CLIENT ->
                     throw new IllegalStateException("Text filter has no numeric value");
@@ -331,8 +334,8 @@ public final class ScoreFilter {
         return String.format(Locale.ROOT, "%s", value);
     }
 
-    private static String formatNumber(double value, int digits) {
-        final String format = "%." + digits + "f";
+    private static String formatDouble(double value) {
+        final String format = "%.2f";
         return String.format(Locale.ROOT, format, value);
     }
 
@@ -373,6 +376,12 @@ public final class ScoreFilter {
                     values.add(tag.getDescription());
                 });
             }
+
+            values.add(beatmap.getVersion());
+
+            if (beatmap.getOwners() != null) {
+                values.addAll(beatmap.getOwners().stream().map(BeatmapExtended.Owner::getUsername).toList());
+            }
         }
         return values;
     }
@@ -402,9 +411,9 @@ public final class ScoreFilter {
 
         BeatmapExtended beatmap = score.getBeatmap();
         Beatmapset beatmapset = score.getBeatmapset();
-        DiffSpec diffSpec = null;
+        BeatmapSpecs diffSpec = null;
         BeatmapPatternAnalysis beatmapAnalysis = null;
-        ReplayAnalyze analyze = null;
+        ReplayAnalyze analyze;
         Double ur = null;
         boolean estimatedUr = false;
 
@@ -416,16 +425,17 @@ public final class ScoreFilter {
                         final OsuReplay osuReplay = ReplayParser.parseReplay(replayProvider.apply(score.getId()));
                         analyze = ReplayAnalyzer.analyze(osuBeatmap, osuReplay);
                         ur = analyze.unstableRate();
-                        estimatedUr = false;
                     } else {
                         ur = UrEstimator.estimateUr(score);
                         estimatedUr = true;
-                        counter.getNoReplay().getAndIncrement();
+                        if (counter != null) {
+                            counter.getNoReplay().getAndIncrement();
+                        }
                     }
                 } else if (field == Field.TYPE) {
                     beatmapAnalysis = BeatmapPatternAnalyzer.analyze(osuBeatmap, BeatmapAnalyzer.calculateDifficulty(score));
                 } else {
-                    diffSpec = OsuParser.getDiffSpecForMods(osuBeatmap, score.getMods());
+                    diffSpec = BeatmapAnalyzer.calculateProperties(osuBeatmap, score.getMods());
                 }
             } catch (Exception e) {
                 LOG.error("Failed to get necessary files for score filter", e);
@@ -444,11 +454,11 @@ public final class ScoreFilter {
         }
 
         boolean matched = switch (field) {
-            case ACCURACY -> score.getAccuracy() != null && compare(score.getAccuracy() * 100);
+            case ACCURACY -> score.getAccuracy() != null && compare(score.getAccuracy());
             case COMBO -> score.getMaxCombo() != null && compare(score.getMaxCombo());
             case PP -> score.getPp() != null && compare(score.getPp());
-            case LENGTH -> diffSpec != null && compare(diffSpec.getLength());
-            case STAR -> diffSpec != null && compare(diffSpec.getStar());
+            case LENGTH -> diffSpec != null && compare(diffSpec.length());
+            case STAR -> diffSpec != null && compare(diffSpec.difficulty().starRating());
             case AR -> beatmap != null && beatmap.getAr() != null
                     && compare(BeatmapAnalyzer.calculateDifficulty(score).ar());
             case CS -> beatmap != null && beatmap.getCs() != null
@@ -461,7 +471,7 @@ public final class ScoreFilter {
                     && compare(beatmap.getBpm() * ModSettings.clockRate(score.getMods()));
             case MISS -> score.getStatistics() != null && compare(score.getStatistics().getOrDefault("miss", 0L));
             case SCORE -> score.getTotalScore() != null && compare(score.getTotalScore());
-            case UR -> ur != null && compare(ur);
+            case UR -> compare(ur);
             case RANK -> compareRank(score.getRank());
             case ANY -> compareText(allMetadataText(score, beatmap, beatmapset));
             case TITLE -> beatmapset != null
@@ -722,10 +732,12 @@ public final class ScoreFilter {
             throw new IllegalArgumentException("Unknown filter operator: " + value);
         }
 
+        @SuppressWarnings("BooleanMethodIsAlwaysInverted")
         boolean isNumeric() {
             return this != CONTAINS && this != NOT_CONTAINS;
         }
 
+        @SuppressWarnings("BooleanMethodIsAlwaysInverted")
         boolean isText() {
             return this == CONTAINS || this == NOT_CONTAINS || this == EQUAL || this == NOT_EQUAL;
         }
