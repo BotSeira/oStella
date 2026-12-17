@@ -421,7 +421,6 @@
         #ppSub {
             display: flex;
             flex-direction: column;
-            align-items: flex-end;
             gap: 2px;
             border-left: 1px solid white;
             padding-left: 10px;
@@ -605,7 +604,7 @@
                     <span style="font-size: 1.2em;"
                           th:if="${diff != null}"
                           th:text="'FC ' + ${#numbers.formatDecimal(ppFc, 1, 1)} + 'pp'">
-                     FC 1234.56pp
+                     FC 123.56pp
                     </span>
                     <span style="font-size: 1.2em;"
                           th:if="${diff != null}"
