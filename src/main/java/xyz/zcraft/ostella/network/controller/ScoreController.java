@@ -199,7 +199,14 @@ public class ScoreController {
             Double ppFc = null;
             try {
                 calPp = OsuParser.estimatePp(score, osuBeatmap);
-                ppFc = OsuParser.getScoreAttributes(osuBeatmap, MapConditions.builder().accuracy(score.getAccuracy()).fc(true).build()).performance().pp();
+                ppFc = OsuParser.getScoreAttributes(
+                        osuBeatmap,
+                        MapConditions.builder()
+                                .mods(ModSettings.format(score.getMods()))
+                                .accuracy(score.getAccuracy())
+                                .fc(true)
+                                .build()
+                ).performance().pp();
             } catch (AnalyzeException e) {
                 LOG.error("Failed to estimate pp for score id: {}", score.getId(), e);
             }
