@@ -14,7 +14,7 @@
             margin: 0;
             width: fit-content;
             height: fit-content;
-            background-color: #0d1020;
+            background-color: black;
             color: #ffffff;
             font-family: 'Dejavu Sans', Tahoma, Geneva, Verdana, sans-serif !important;
         }
@@ -22,6 +22,7 @@
         .root {
             max-width: 850px;
             width: 850px;
+            background-color: #0d1020;
             padding: 32px;
         }
     </style>
@@ -141,7 +142,9 @@
             --total: 5.678;
             --badge-width: 120px;
 
-            --zero: calc((1 - var(--total)) * 50%);
+            --range: 0.5; /* Total ± range (★) */
+            --unit: calc(50% / var(--range));
+            --zero: calc(50% - var(--total) * var(--unit));
 
             display: flex;
             flex-direction: column;
@@ -197,24 +200,24 @@
 
             background: linear-gradient(
                     to right,
-                    #aaaaaa calc(var(--zero) + 5%),
-                    #4290fb calc(var(--zero) + 5%),
-                    #4fc0ff calc(var(--zero) + 62.5%),
-                    #4fffd5 calc(var(--zero) + 100%),
-                    #7cff4f calc(var(--zero) + 125%),
-                    #f6f05c calc(var(--zero) + 165%),
-                    #ff8068 calc(var(--zero) + 210%),
-                    #ff4e6f calc(var(--zero) + 245%),
-                    #c645b8 calc(var(--zero) + 290%),
-                    #6563de calc(var(--zero) + 335%),
-                    #18158e calc(var(--zero) + 385%),
-                    #000000 calc(var(--zero) + 450%)
+                    #aaaaaa calc(var(--zero) + 0.1 * var(--unit)),
+                    #4290fb calc(var(--zero) + 0.1 * var(--unit)),
+                    #4fc0ff calc(var(--zero) + 1.25 * var(--unit)),
+                    #4fffd5 calc(var(--zero) + 2 * var(--unit)),
+                    #7cff4f calc(var(--zero) + 2.5 * var(--unit)),
+                    #f6f05c calc(var(--zero) + 3.3 * var(--unit)),
+                    #ff8068 calc(var(--zero) + 4.2 * var(--unit)),
+                    #ff4e6f calc(var(--zero) + 4.9 * var(--unit)),
+                    #c645b8 calc(var(--zero) + 5.8 * var(--unit)),
+                    #6563de calc(var(--zero) + 6.7 * var(--unit)),
+                    #18158e calc(var(--zero) + 7.7 * var(--unit)),
+                    #000000 calc(var(--zero) + 9 * var(--unit))
             );
         }
 
         .diff-badge {
             --sr: var(--total);
-            --position: calc((var(--sr) - var(--total) + 1) * 50%);
+            --position: calc(var(--zero) + var(--sr) * var(--unit));
 
             position: absolute;
             top: 50%;
@@ -270,7 +273,7 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            margin: 10px;
+            margin: 16px 10px -20px 10px;
             gap: 8px;
             font-size: 1.1em;
         }
