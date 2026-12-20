@@ -4,10 +4,10 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import io.javalin.http.Context;
 import xyz.zcraft.ostella.addpp.BpProjection;
-import xyz.zcraft.ostella.data.ScoreType;
+import xyz.zcraft.ostella.api.OsuApi;
+import xyz.zcraft.ostella.data.score.ScoreType;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.ErrorCode;
-import xyz.zcraft.ostella.network.OsuAPI;
 import xyz.zcraft.ostella.network.Response;
 import xyz.zcraft.ostella.network.Router;
 import xyz.zcraft.ostella.service.AsyncService;
@@ -73,9 +73,9 @@ public final class AddPpController {
                 : router.executor.enqueueAsync(() -> calculateMap(request.beatmapId(), conditions));
 
         ctx.future(() -> calculation.thenCompose(calculated -> {
-                    var user = router.executor.enqueueAsync(() -> OsuAPI.getUser(router.tokenManager.getTokenData(), uid));
-                    var scores = router.executor.enqueueAsync(() -> OsuAPI.getUserScores(router.tokenManager.getTokenData(), uid,
-                            ScoreType.BEST, OsuAPI.MAX_USER_SCORES_LIMIT));
+                    var user = router.executor.enqueueAsync(() -> OsuApi.getUser(router.tokenManager.getTokenData(), uid));
+                    var scores = router.executor.enqueueAsync(() -> OsuApi.getUserScores(router.tokenManager.getTokenData(), uid,
+                            ScoreType.BEST, OsuApi.MAX_USER_SCORES_LIMIT));
                     return user.thenCombine(scores, (profile, best) -> {
                         if (profile == null) throw new ApiException(ErrorCode.NO_USER_FOUND);
                         if (profile.getStatistics() == null || profile.getStatistics().getPp() == null)
@@ -88,7 +88,7 @@ public final class AddPpController {
                         int count = request.count() == null ? 1 : request.count();
                         var projected = BpProjection.project(
                                 profile.getStatistics().getPp(), plays, calculated.pp(),
-                                count, request.beatmapId(), OsuAPI.MAX_USER_SCORES_LIMIT
+                                count, request.beatmapId(), OsuApi.MAX_USER_SCORES_LIMIT
                         );
                         var rankSamples = new HashSet<>(router.whatIf.getModelAround(projected.after(), null).samples());
                         if (projected.before() > 0)
@@ -129,7 +129,7 @@ public final class AddPpController {
 
     private Calculated calculateMap(long id, MapConditions conditions) {
         BeatmapExtended map = CacheService.getBeatmapJsonCache(id)
-                .orElseGet(() -> executor.enqueueAsync(() -> OsuAPI.getBeatmap(router.tokenManager.getTokenData(), id)).join());
+                .orElseGet(() -> executor.enqueueAsync(() -> OsuApi.getBeatmap(router.tokenManager.getTokenData(), id)).join());
 
         if (map == null) throw new ApiException(ErrorCode.NO_BEATMAP_FOUND);
 

@@ -1,7 +1,7 @@
 package xyz.zcraft.ostella.util;
 
-import xyz.zcraft.ostella.data.BeatmapAnalysisData;
-import xyz.zcraft.ostella.network.PerfPlusApi;
+import xyz.zcraft.ostella.api.PerfPlusApi;
+import xyz.zcraft.ostella.data.beatmap.BeatmapAnalysisData;
 import xyz.zcraft.osu.model.Beatmap;
 import xyz.zcraft.osu.model.BeatmapExtended;
 import xyz.zcraft.osu.model.Beatmapset;

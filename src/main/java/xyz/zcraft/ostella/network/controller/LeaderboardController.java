@@ -3,12 +3,12 @@ package xyz.zcraft.ostella.network.controller;
 import com.google.gson.Gson;
 import io.javalin.http.Context;
 import org.jetbrains.annotations.NotNull;
-import xyz.zcraft.ostella.data.ScoreRecord;
+import xyz.zcraft.ostella.api.OsuApi;
+import xyz.zcraft.ostella.data.score.ScoreRecord;
 import xyz.zcraft.ostella.db.ScoreStore;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.ErrorCode;
 import xyz.zcraft.ostella.network.ImageResponse;
-import xyz.zcraft.ostella.network.OsuAPI;
 import xyz.zcraft.ostella.network.Router;
 import xyz.zcraft.ostella.service.AsyncService;
 import xyz.zcraft.ostella.service.CacheService;
@@ -64,7 +64,7 @@ public class LeaderboardController {
                         return p;
                     })
                     .thenCompose(scores ->
-                            executor.enqueueAsync(() -> OsuAPI.getBeatmap(tokenManager.getTokenData(), m))
+                            executor.enqueueAsync(() -> OsuApi.getBeatmap(tokenManager.getTokenData(), m))
                                     .thenApply(beatmap -> {
                                         if (beatmap == null) throw new ApiException(ErrorCode.NO_BEATMAP_FOUND);
                                         ScoreStore.upsertScores(scores);
@@ -74,7 +74,7 @@ public class LeaderboardController {
                             this::renderMapLeaderboard, renderer.getRenderExecutor())));
         } else {
             context.future(() -> executor
-                    .enqueueAsync(() -> OsuAPI.getBeatmap(tokenManager.getTokenData(), m))
+                    .enqueueAsync(() -> OsuApi.getBeatmap(tokenManager.getTokenData(), m))
                     .thenCompose(beatmap -> {
                         if (beatmap == null) throw new ApiException(ErrorCode.NO_BEATMAP_FOUND);
 
@@ -95,7 +95,7 @@ public class LeaderboardController {
 
                         final List<Score> scores = userScores.values().stream().toList();
 
-                        return executor.enqueueAsync(() -> OsuAPI.getUsers(tokenManager.getTokenData(), scores.stream().map(Score::getUserId).toList()))
+                        return executor.enqueueAsync(() -> OsuApi.getUsers(tokenManager.getTokenData(), scores.stream().map(Score::getUserId).toList()))
                                 .thenApply(users -> users.stream().collect(Collectors.toMap(User::getId, user -> user)))
                                 .thenApply(usersMap -> scores
                                         .stream()
@@ -122,7 +122,7 @@ public class LeaderboardController {
 
     private CompletableFuture<LinkedList<Score>> getPlacementsAsync(List<Long> u, long id) {
         List<CompletableFuture<Score>> placementFutures = u.stream().map(
-                s -> executor.enqueueAsync(() -> OsuAPI.getUserBeatmapScore(tokenManager.getTokenData(), s, id))
+                s -> executor.enqueueAsync(() -> OsuApi.getUserBeatmapScore(tokenManager.getTokenData(), s, id))
         ).toList();
 
         CompletableFuture<?>[] futuresArray = placementFutures.toArray(new CompletableFuture[0]);
@@ -146,7 +146,7 @@ public class LeaderboardController {
             final List<Long> subList = ids.subList(i, Math.min(i + 50, ids.size()));
 
             futures.add(executor.enqueueAsync(() ->
-                    OsuAPI.getUsers(tokenManager.getTokenData(), subList)
+                    OsuApi.getUsers(tokenManager.getTokenData(), subList)
             ));
         }
 

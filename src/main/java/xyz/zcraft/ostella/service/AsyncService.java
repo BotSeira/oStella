@@ -1,6 +1,6 @@
 package xyz.zcraft.ostella.service;
 
-import xyz.zcraft.ostella.network.ApiActivity;
+import xyz.zcraft.ostella.api.ApiActivity;
 
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;

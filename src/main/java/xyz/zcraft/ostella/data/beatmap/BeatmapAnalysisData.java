@@ -1,6 +1,6 @@
-package xyz.zcraft.ostella.data;
+package xyz.zcraft.ostella.data.beatmap;
 
-import xyz.zcraft.ostella.network.PerfPlusApi;
+import xyz.zcraft.ostella.api.PerfPlusApi;
 import xyz.zcraft.osu.model.BeatmapExtended;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapPatternAnalysis;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;

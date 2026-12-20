@@ -9,10 +9,14 @@ import io.javalin.http.Context;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
-import xyz.zcraft.ostella.data.*;
+import xyz.zcraft.ostella.api.OsuApi;
+import xyz.zcraft.ostella.data.score.*;
 import xyz.zcraft.ostella.db.ScoreStore;
 import xyz.zcraft.ostella.exception.ApiException;
-import xyz.zcraft.ostella.network.*;
+import xyz.zcraft.ostella.network.ErrorCode;
+import xyz.zcraft.ostella.network.ImageResponse;
+import xyz.zcraft.ostella.network.Response;
+import xyz.zcraft.ostella.network.Router;
 import xyz.zcraft.ostella.service.AsyncService;
 import xyz.zcraft.ostella.service.CacheService;
 import xyz.zcraft.ostella.service.RenderService;
@@ -67,7 +71,7 @@ public class ScoreController {
     }
 
     static int scoreLookupFetchLimit(int index, List<ScoreFilter> filters) {
-        return filters.isEmpty() ? index : OsuAPI.MAX_USER_SCORES_LIMIT;
+        return filters.isEmpty() ? index : OsuApi.MAX_USER_SCORES_LIMIT;
     }
 
     private static JsonObject mapScoreToJson(TargetScore targetScore) {
@@ -123,7 +127,7 @@ public class ScoreController {
         return scores.stream()
                 .filter(score -> filters.stream().allMatch(filter -> filter.matches(score, () -> {
                     final Long id = score.getBeatmapset().getId();
-                    final var beatmapset = executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), id)).join();
+                    final var beatmapset = executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), id)).join();
                     tryCache(beatmapset);
                     return beatmapset;
                 }, null)))
@@ -155,7 +159,7 @@ public class ScoreController {
                 .thenCompose(score -> {
                     if (score.getUser() != null && score.getUser() instanceof UserExtended)
                         return CompletableFuture.completedFuture(score);
-                    return executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), score.getUserId()))
+                    return executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), score.getUserId()))
                             .thenApply(user -> {
                                 score.setUser(user);
                                 return score;
@@ -167,7 +171,7 @@ public class ScoreController {
                         score.setBeatmap(beatmapJsonCache.get());
                         return CompletableFuture.completedFuture(score);
                     }
-                    return executor.enqueueAsync(() -> OsuAPI.getBeatmap(tokenManager.getTokenData(), score.getBeatmapId()))
+                    return executor.enqueueAsync(() -> OsuApi.getBeatmap(tokenManager.getTokenData(), score.getBeatmapId()))
                             .thenApply(beatmap -> {
                                 score.setBeatmap(beatmap);
                                 CacheService.tryCache(beatmap);
@@ -180,7 +184,7 @@ public class ScoreController {
                         score.setBeatmapset(beatmapsetJsonCache.get());
                         return CompletableFuture.completedFuture(score);
                     }
-                    return executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), score.getBeatmap().getBeatmapsetId()))
+                    return executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), score.getBeatmap().getBeatmapsetId()))
                             .thenApply(beatmapset -> {
                                 score.setBeatmapset(beatmapset);
                                 tryCache(beatmapset);
@@ -240,7 +244,7 @@ public class ScoreController {
         final long u = requireLong(context, "u");
         final String mod = optionalString(context, "mod");
 
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getUserBeatmapScore(tokenManager.getTokenData(), u, m, mod))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getUserBeatmapScore(tokenManager.getTokenData(), u, m, mod))
                 .thenCompose(onlineScore -> {
                             final List<ScoreRecord> stored = ScoreStore.getScoresForUsers(m, List.of(u), ScoreStore.SortType.PP);
                             if (onlineScore == null && stored.isEmpty()) {
@@ -303,7 +307,7 @@ public class ScoreController {
         final long u = requireLong(context, "u");
         final String mod = optionalString(context, "mod");
 
-        return executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), ms))
+        return executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), ms))
                 .thenCompose(beatmapset -> {
                     if (beatmapset == null) throw new ApiException(ErrorCode.NO_BEATMAPSET_FOUND);
 
@@ -315,7 +319,7 @@ public class ScoreController {
                     final BeatmapExtended beatmap = beatmaps.get(i - 1);
                     beatmap.setBeatmapset(beatmapset);
                     context.header("X-Beatmap-Id", String.valueOf(beatmap.getId()));
-                    return executor.enqueueAsync(() -> OsuAPI.getUserBeatmapScore(tokenManager.getTokenData(), u, beatmap.getId(), mod))
+                    return executor.enqueueAsync(() -> OsuApi.getUserBeatmapScore(tokenManager.getTokenData(), u, beatmap.getId(), mod))
                             .thenCompose(onlineScore -> {
                                 final List<ScoreRecord> stored = ScoreStore.getScoresForUsers(beatmap.getId(), List.of(u), ScoreStore.SortType.PP);
                                 if (onlineScore == null && stored.isEmpty()) {
@@ -361,7 +365,7 @@ public class ScoreController {
         final int fetchLimit = scoreLookupFetchLimit(i, filters);
 
         return executor
-                .enqueueAsync(() -> OsuAPI.getUserScores(tokenManager.getTokenData(), u, type, fetchLimit))
+                .enqueueAsync(() -> OsuApi.getUserScores(tokenManager.getTokenData(), u, type, fetchLimit))
                 .thenApply(result -> {
                     ScoreStore.upsertScores(result);
                     List<Score> scores = new ArrayList<>(result);
@@ -389,7 +393,7 @@ public class ScoreController {
     public void randomScore(@NotNull Context context) {
         final long minRank = optionalLong(context, "min_rank", Long.MAX_VALUE);
         context.future(() ->
-                executor.enqueueAsync(() -> OsuAPI.getLatestPassedScores(tokenManager.getTokenData()))
+                executor.enqueueAsync(() -> OsuApi.getLatestPassedScores(tokenManager.getTokenData()))
                         .thenApply(scores -> {
                             WeightedRandom<Long> userIds = new WeightedRandom<>();
 
@@ -465,7 +469,7 @@ public class ScoreController {
                     .orElse(Map.of());
         }
         context.future(() ->
-                executor.enqueueAsync(() -> OsuAPI.getUserScores(tokenManager.getTokenData(), userId, ScoreType.BEST, 200))
+                executor.enqueueAsync(() -> OsuApi.getUserScores(tokenManager.getTokenData(), userId, ScoreType.BEST, 200))
                         .thenApply(scores -> {
                             ScoreStore.upsertScores(scores);
                             List<ScoreEntry> candidates = new ArrayList<>(scores.size());
@@ -545,7 +549,7 @@ public class ScoreController {
 
         return executor
                 .enqueueAsync(() ->
-                        OsuAPI.getUserScores(
+                        OsuApi.getUserScores(
                                 tokenManager.getTokenData(),
                                 userId,
                                 ScoreType.BEST,
@@ -589,7 +593,7 @@ public class ScoreController {
                         return findAvailableScore(userIds, minRank, weights, maxLimit);
                     }
 
-                    return executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), userId))
+                    return executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
                             .thenCompose(user -> {
                                 if (user == null
                                         || user.getStatistics().getGlobalRank() == null

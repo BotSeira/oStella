@@ -2,11 +2,11 @@ package xyz.zcraft.ostella.service;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import xyz.zcraft.ostella.data.ScoreType;
+import xyz.zcraft.ostella.api.ApiActivity;
+import xyz.zcraft.ostella.api.OsuApi;
+import xyz.zcraft.ostella.data.score.ScoreType;
 import xyz.zcraft.ostella.db.ScoreStore;
 import xyz.zcraft.ostella.db.SetMetaStore;
-import xyz.zcraft.ostella.network.ApiActivity;
-import xyz.zcraft.ostella.network.OsuAPI;
 import xyz.zcraft.ostella.network.Router;
 import xyz.zcraft.ostella.util.TokenManager;
 import xyz.zcraft.osu.model.Score;
@@ -47,19 +47,19 @@ public final class AutoCacheService implements AutoCloseable {
             }
 
             public List<Score> tops(long user, int offset) {
-                return OsuAPI.getUserScores(tokens.getTokenData(), user, ScoreType.FIRSTS, 200, offset);
+                return OsuApi.getUserScores(tokens.getTokenData(), user, ScoreType.FIRSTS, 200, offset);
             }
 
             public List<Score> recent(long user, int offset) {
-                return OsuAPI.getUserScores(tokens.getTokenData(), user, ScoreType.RECENT, 200, offset);
+                return OsuApi.getUserScores(tokens.getTokenData(), user, ScoreType.RECENT, 200, offset);
             }
 
             public List<Score> best(long user, int offset) {
-                return OsuAPI.getUserScores(tokens.getTokenData(), user, ScoreType.BEST, 200, offset);
+                return OsuApi.getUserScores(tokens.getTokenData(), user, ScoreType.BEST, 200, offset);
             }
 
             public List<Score> pinned(long user, int offset) {
-                return OsuAPI.getUserScores(tokens.getTokenData(), user, ScoreType.PINNED, 200, offset);
+                return OsuApi.getUserScores(tokens.getTokenData(), user, ScoreType.PINNED, 200, offset);
             }
 
             public void cache(Type type, long id) {

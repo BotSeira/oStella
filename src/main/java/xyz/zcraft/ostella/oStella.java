@@ -5,6 +5,8 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.core.config.Configurator;
+import xyz.zcraft.ostella.api.EtxApi;
+import xyz.zcraft.ostella.api.OsuApi;
 import xyz.zcraft.ostella.config.AppConfig;
 import xyz.zcraft.ostella.config.ConfigLoader;
 import xyz.zcraft.ostella.db.SqliteDatabase;
@@ -31,6 +33,13 @@ public class oStella {
         }
         try {
             conf = ConfigLoader.loadConfig();
+
+            if (conf.proxy().osu() != null) {
+                OsuApi.setProxy(conf.proxy().osu());
+            }
+            if (conf.proxy().etx() != null) {
+                EtxApi.setProxy(conf.proxy().etx());
+            }
         } catch (RuntimeException e) {
             LOG.error("Invalid configuration. Please check config.yml.", e);
             System.exit(1);

@@ -62,3 +62,14 @@ ppCalculators:
     description: "2026-11-14 - 56a249de"
     path: "path/to/calculator"
     cmd: "dotnet run -c Release"
+
+# === Proxy configuration for APIs ===
+proxy:
+  osu:
+    enabled: false
+    host:
+    port:
+  etx:
+    enabled: false
+    host:
+    port:

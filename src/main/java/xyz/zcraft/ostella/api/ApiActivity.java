@@ -1,4 +1,4 @@
-package xyz.zcraft.ostella.network;
+package xyz.zcraft.ostella.api;
 
 import java.time.Duration;
 import java.util.function.BooleanSupplier;

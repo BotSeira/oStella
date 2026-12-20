@@ -6,11 +6,12 @@ import lombok.Getter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
+import xyz.zcraft.ostella.api.OsuApi;
 import xyz.zcraft.ostella.cache.CacheControlRequest;
 import xyz.zcraft.ostella.cache.CacheControlResult;
 import xyz.zcraft.ostella.config.AppConfig;
 import xyz.zcraft.ostella.config.PpCalculatorConfig;
-import xyz.zcraft.ostella.data.ScoreId;
+import xyz.zcraft.ostella.data.score.ScoreId;
 import xyz.zcraft.ostella.db.SetMetaStore;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.controller.*;
@@ -85,7 +86,7 @@ public class Router implements Closeable {
         this.replayService = new ReplayService(conf);
         this.replayController = new ReplayController(this);
 
-        this.detachWhatIfObserver = OsuAPI.addUserStatObserver(whatIf::observe);
+        this.detachWhatIfObserver = OsuApi.addUserStatObserver(whatIf::observe);
 
         this.ppCalculatorServices = new HashMap<>();
 
@@ -138,7 +139,7 @@ public class Router implements Closeable {
         final int onlineWorkers = replayService.probeWorkers().size();
         final int configuredWorkers = conf.replayRender().workers().size();
         context.future(() -> executor
-                .enqueueAsync(() -> OsuAPI.isOsuApiHealthy(tokenManager.getTokenData()))
+                .enqueueAsync(() -> OsuApi.isOsuApiHealthy(tokenManager.getTokenData()))
                 .thenAccept(r -> context.status(200)
                         .result(new Response(
                                 true,
@@ -181,7 +182,7 @@ public class Router implements Closeable {
     }
 
     protected void getDaily(@NotNull Context context) {
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getRooms(tokenManager.getTokenData()))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getRooms(tokenManager.getTokenData()))
                 .thenApply(rooms -> {
                     if (rooms == null || rooms.isEmpty()) {
                         throw new ApiException(ErrorCode.NO_ROOM_FOUND, "No rooms found");
@@ -241,7 +242,7 @@ public class Router implements Closeable {
             if (score.getBeatmap() == null || override) {
                 score.setBeatmap(CacheService.getBeatmapJsonCache(score.getBeatmapId()).orElseGet(
                         () -> {
-                            var beatmap = executor.enqueueAsync(() -> OsuAPI.getBeatmap(tokenManager.getTokenData(), score.getBeatmapId())).join();
+                            var beatmap = executor.enqueueAsync(() -> OsuApi.getBeatmap(tokenManager.getTokenData(), score.getBeatmapId())).join();
                             CacheService.tryCache(beatmap);
                             return beatmap;
                         }
@@ -251,7 +252,7 @@ public class Router implements Closeable {
             if (score.getBeatmapset() == null || override) {
                 score.setBeatmapset(CacheService.getBeatmapsetJsonCache(score.getBeatmap().getBeatmapsetId()).orElseGet(
                         () -> {
-                            var beatmapset = executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), score.getBeatmap().getBeatmapsetId())).join();
+                            var beatmapset = executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), score.getBeatmap().getBeatmapsetId())).join();
                             CacheService.tryCache(beatmapset);
                             return beatmapset;
                         }
@@ -276,7 +277,7 @@ public class Router implements Closeable {
             return CompletableFuture.completedFuture(null);
         }
 
-        return executor.enqueueAsync(() -> OsuAPI.getScore(tokenManager.getTokenData(), id))
+        return executor.enqueueAsync(() -> OsuApi.getScore(tokenManager.getTokenData(), id))
                 .thenApply(s -> {
                     Optional.ofNullable(s)
                             .map(Score::getBeatmapset)
@@ -307,7 +308,7 @@ public class Router implements Closeable {
             final long userId = user.getAsLong();
             variablesFuture.put(
                     "user",
-                    executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), userId))
+                    executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
             );
         }
 
@@ -316,7 +317,7 @@ public class Router implements Closeable {
             final long beatmapId = beatmap.getAsLong();
             variablesFuture.put(
                     "beatmap",
-                    executor.enqueueAsync(() -> OsuAPI.getBeatmap(tokenManager.getTokenData(), beatmapId))
+                    executor.enqueueAsync(() -> OsuApi.getBeatmap(tokenManager.getTokenData(), beatmapId))
             );
         }
 
@@ -325,7 +326,7 @@ public class Router implements Closeable {
             final long beatmapsetId = beatmapset.getAsLong();
             variablesFuture.put(
                     "beatmapset",
-                    executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), beatmapsetId))
+                    executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), beatmapsetId))
             );
         }
 
@@ -371,7 +372,7 @@ public class Router implements Closeable {
         score.setBeatmap(
                 CacheService.getBeatmapJsonCache(score.getBeatmapId())
                         .orElseGet(() -> {
-                            final BeatmapExtended beatmap = OsuAPI.getBeatmap(tokenManager.getTokenData(), score.getBeatmapId());
+                            final BeatmapExtended beatmap = OsuApi.getBeatmap(tokenManager.getTokenData(), score.getBeatmapId());
                             CacheService.tryCache(beatmap);
                             return beatmap;
                         })
@@ -380,7 +381,7 @@ public class Router implements Closeable {
         score.setBeatmapset(
                 CacheService.getBeatmapsetJsonCache(score.getBeatmap().getBeatmapsetId())
                         .orElseGet(() -> {
-                            final Beatmapset beatmapset = OsuAPI.getBeatmapset(tokenManager.getTokenData(), score.getBeatmap().getBeatmapsetId());
+                            final Beatmapset beatmapset = OsuApi.getBeatmapset(tokenManager.getTokenData(), score.getBeatmap().getBeatmapsetId());
                             CacheService.tryCache(beatmapset);
                             return beatmapset;
                         })

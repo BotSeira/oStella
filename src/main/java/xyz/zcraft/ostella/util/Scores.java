@@ -1,7 +1,7 @@
 package xyz.zcraft.ostella.util;
 
 import xyz.zcraft.ostella.data.ReworkedScore;
-import xyz.zcraft.ostella.data.ScoreId;
+import xyz.zcraft.ostella.data.score.ScoreId;
 import xyz.zcraft.ostella.service.CacheService;
 import xyz.zcraft.osu.model.Mod;
 import xyz.zcraft.osu.model.ModSettings;

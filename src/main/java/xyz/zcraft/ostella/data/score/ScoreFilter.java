@@ -1,4 +1,4 @@
-package xyz.zcraft.ostella.data;
+package xyz.zcraft.ostella.data.score;
 
 import lombok.Getter;
 import org.apache.logging.log4j.LogManager;

@@ -1,15 +1,15 @@
 package xyz.zcraft.ostella.util;
 
 import io.javalin.http.Context;
+import xyz.zcraft.ostella.api.OsuApi;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.ErrorCode;
-import xyz.zcraft.ostella.network.OsuAPI;
 
 public record ScoreListRange(int start, int end) {
     public ScoreListRange {
-        if (start < 1 || end < start || end > OsuAPI.MAX_USER_SCORES_LIMIT)
+        if (start < 1 || end < start || end > OsuApi.MAX_USER_SCORES_LIMIT)
             throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT,
-                    "Score range must satisfy 1 <= start <= end <= " + OsuAPI.MAX_USER_SCORES_LIMIT);
+                    "Score range must satisfy 1 <= start <= end <= " + OsuApi.MAX_USER_SCORES_LIMIT);
     }
 
     public static ScoreListRange from(Context context) {
@@ -23,9 +23,9 @@ public record ScoreListRange(int start, int end) {
         try {
             if (n != null) {
                 int count = Integer.parseInt(n);
-                if (count < 1 || count > OsuAPI.MAX_USER_SCORES_LIMIT)
+                if (count < 1 || count > OsuApi.MAX_USER_SCORES_LIMIT)
                     throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT,
-                            "Score count must be between 1 and " + OsuAPI.MAX_USER_SCORES_LIMIT);
+                            "Score count must be between 1 and " + OsuApi.MAX_USER_SCORES_LIMIT);
                 int first = start == null ? 1 : Integer.parseInt(start);
                 return new ScoreListRange(first, Math.addExact(first, count - 1));
             }

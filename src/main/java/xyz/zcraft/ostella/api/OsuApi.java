@@ -1,15 +1,18 @@
-package xyz.zcraft.ostella.network;
+package xyz.zcraft.ostella.api;
 
 import com.google.gson.*;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import xyz.zcraft.ostella.config.AppConfig;
-import xyz.zcraft.ostella.data.MultiplayerRoomScore;
-import xyz.zcraft.ostella.data.ScoreType;
+import xyz.zcraft.ostella.config.ConfiguredProxy;
 import xyz.zcraft.ostella.data.TokenData;
+import xyz.zcraft.ostella.data.mp.MultiplayerRoomScore;
+import xyz.zcraft.ostella.data.score.ScoreFilter;
+import xyz.zcraft.ostella.data.score.ScoreType;
 import xyz.zcraft.ostella.db.SetMetaStore;
 import xyz.zcraft.ostella.db.data.UserStatRecord;
 import xyz.zcraft.ostella.exception.ApiException;
+import xyz.zcraft.ostella.network.ErrorCode;
 import xyz.zcraft.ostella.service.CacheService;
 import xyz.zcraft.osu.model.*;
 import xyz.zcraft.osu.model.multiplayer.Match;
@@ -27,10 +30,10 @@ import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
-public class OsuAPI {
+public class OsuApi {
     public static final int MAX_USER_SCORES_LIMIT = 200;
-    private static final Logger LOG = LogManager.getLogger(OsuAPI.class);
-    private static final HttpClient CLIENT = HttpClient.newBuilder().build();
+    private static final Logger LOG = LogManager.getLogger(OsuApi.class);
+    private static HttpClient client = HttpClient.newBuilder().build();
     private static final String BASE_URL = "https://osu.ppy.sh/api/v2";
     private static final Gson GSON = new Gson();
     private static final int USER_SCORES_PAGE_LIMIT = 100;
@@ -39,6 +42,18 @@ public class OsuAPI {
     public static Runnable addUserStatObserver(Consumer<UserStatRecord> observer) {
         USER_STAT_OBSERVERS.add(observer);
         return () -> USER_STAT_OBSERVERS.remove(observer);
+    }
+
+    public static void setProxy(ConfiguredProxy proxy) {
+        if (client != null && !client.isTerminated()) {
+            try {
+                client.close();
+            } catch (Exception e) {
+                LOG.error("Error closing old HTTP client", e);
+            }
+        }
+
+        client = HttpClient.newBuilder().proxy(proxy.getProxy()).build();
     }
 
     private static void observeUser(User user) {
@@ -59,11 +74,11 @@ public class OsuAPI {
             ApiActivity.checkBackground();
             HttpRequest bounded = HttpRequest.newBuilder(request, (_, _) -> true)
                     .timeout(Duration.ofSeconds(30)).build();
-            return CLIENT.send(bounded, handler);
+            return client.send(bounded, handler);
         }
         ApiActivity.begin();
         try {
-            return CLIENT.send(request, handler);
+            return client.send(request, handler);
         } finally {
             ApiActivity.end();
         }
@@ -233,7 +248,7 @@ public class OsuAPI {
         try {
             var requestedMods = ModSettings.parse(mods);
             if (requestedMods.stream().anyMatch(mod -> mod.getSettings() != null && !mod.getSettings().isEmpty())) {
-                var filter = xyz.zcraft.ostella.data.ScoreFilter.parse("mod~" + ModSettings.format(requestedMods),
+                var filter = ScoreFilter.parse("mod~" + ModSettings.format(requestedMods),
                         (id) -> {
                             try {
                                 return CacheService.getReplayBlocking(tokenData, id);
@@ -425,7 +440,7 @@ public class OsuAPI {
             final JsonArray users = JsonParser.parseString(body).getAsJsonObject().get("users").getAsJsonArray();
             final LinkedList<User> userList = new LinkedList<>();
             users.forEach(u -> userList.add(GSON.fromJson(u, User.class)));
-            userList.forEach(OsuAPI::observeUser);
+            userList.forEach(OsuApi::observeUser);
             return userList;
         } catch (IOException | InterruptedException e) {
             throw new ApiException(ErrorCode.USER_FETCH_FAILED, "Failed to get users with ids " + uids, e);

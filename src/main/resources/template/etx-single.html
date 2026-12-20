@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>ETX - Solo</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            margin: 0;
+            width: fit-content;
+            height: fit-content;
+            background-color: #0d1020;
+            color: #ffffff;
+            font-family: 'Dejavu Sans', Tahoma, Geneva, Verdana, sans-serif !important;
+        }
+
+        .root {
+            max-width: 850px;
+            width: 850px;
+            padding: 32px;
+        }
+    </style>
+    <style>
+        .profile-main {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 40px;
+            contain: inline-size;
+            padding: 0 16px;
+        }
+
+        .avatar {
+            width: 100px;
+            height: 100px;
+            border-radius: 20px;
+            object-fit: cover;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+        }
+
+        .supporter-heart {
+            width: 28px;
+            height: 28px;
+            fill: #ff66aa;
+            filter: drop-shadow(0 0 6px rgba(255, 102, 170, 0.6));
+            margin-right: 5px;
+        }
+
+        .profile-details {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            flex: 1;
+            min-width: 0;
+        }
+
+        .profile-name-row {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .avatar,
+        .profile-name-row > img,
+        .supporter-heart {
+            flex-shrink: 0;
+        }
+
+        .username,
+        .teamName {
+            min-width: 0;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+
+        .username {
+            font-size: 2.5em;
+            font-weight: bold;
+        }
+
+        .teamName {
+            font-size: 1.4em;
+        }
+
+        .flag {
+            width: 40px;
+            border-radius: 4px;
+        }
+
+        .teamFlag {
+            width: 60px;
+            border-radius: 4px;
+        }
+
+        .stats-row {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            width: 100%;
+        }
+
+        .stat-value {
+            font-size: 1.8em;
+            font-weight: bold;
+            color: #fff;
+        }
+
+        .stat-sub {
+            font-size: 1.25em;
+            color: #a0a0b8;
+            align-self: end;
+        }
+
+        .etx-title {
+            text-align: center;
+            text-transform: uppercase;
+            font-size: 1.4em;
+            font-weight: bold;
+            letter-spacing: 8px;
+            display: flex;
+            align-items: center;
+            margin: 10px 10px;
+        }
+
+        .etx-title::before,
+        .etx-title::after {
+            content: "";
+            flex: 1;
+            border-bottom: 2px solid white;
+        }
+    </style>
+    <style>
+        .etx-ratings {
+            --total: 5.678;
+            --badge-width: 120px;
+
+            --zero: calc((1 - var(--total)) * 50%);
+
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+
+            justify-content: center;
+
+            width: 100%;
+            align-items: center;
+            margin: 0 0 16px 0;
+        }
+
+        .rating-row {
+            max-width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .rating-label {
+            width: 100px;
+            max-width: 100px;
+            padding: 0 10px;
+            font-size: 2em;
+            font-weight: 700;
+            text-align: center;
+        }
+
+        .rating-label-sub {
+            display: none;
+            width: 100px;
+            max-width: 100px;
+            padding: 0 10px;
+            font-size: 0.8em;
+            /*font-weight: lighter;*/
+            text-align: center;
+            color: gray;
+        }
+
+        .progress-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            width: 650px;
+            height: 30px;
+        }
+
+        .progress-track {
+            flex-grow: 1;
+            height: 10px;
+            border-radius: 5px;
+            overflow: hidden;
+
+            background: linear-gradient(
+                    to right,
+                    #aaaaaa calc(var(--zero) + 5%),
+                    #4290fb calc(var(--zero) + 5%),
+                    #4fc0ff calc(var(--zero) + 62.5%),
+                    #4fffd5 calc(var(--zero) + 100%),
+                    #7cff4f calc(var(--zero) + 125%),
+                    #f6f05c calc(var(--zero) + 165%),
+                    #ff8068 calc(var(--zero) + 210%),
+                    #ff4e6f calc(var(--zero) + 245%),
+                    #c645b8 calc(var(--zero) + 290%),
+                    #6563de calc(var(--zero) + 335%),
+                    #18158e calc(var(--zero) + 385%),
+                    #000000 calc(var(--zero) + 450%)
+            );
+        }
+
+        .diff-badge {
+            --sr: var(--total);
+            --position: calc((var(--sr) - var(--total) + 1) * 50%);
+
+            position: absolute;
+            top: 50%;
+            left: clamp(
+                    calc(var(--badge-width) / 2),
+                    var(--position),
+                    calc(100% - var(--badge-width) / 2)
+            );
+            transform: translate(-50%, -50%);
+
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            background: blue;
+            color: #fff;
+            font-weight: 700;
+            padding: 1px 8px;
+            border-radius: 40px;
+            font-size: 1em;
+            gap: 4px;
+
+            width: var(--badge-width);
+            height: 30px;
+            box-sizing: border-box;
+            white-space: nowrap;
+        }
+
+        .diff-rating {
+            font-size: 1.4em;
+        }
+
+        .rating-lock {
+            position: absolute;
+            top: -6px;
+            right: 0;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background-color: inherit;
+            font-size: 12px;
+            line-height: 18px;
+            text-align: center;
+        }
+
+        .diff-badge.unavailable {
+            background: #666;
+            color: #ccc;
+        }
+    </style>
+    <style>
+        .ext-extra {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 10px;
+            gap: 16px;
+            font-size: 1.2em;
+        }
+    </style>
+</head>
+<body>
+
+<div class="root">
+    <div class="profile-main">
+        <img alt="avatar" class="avatar" src="https://a.ppy.sh/2"
+             th:classappend="${user.isOnline() ? ' avatar-online' : ''}"
+             th:src="${cache.getImageSrc(user.getAvatarUrl())}">
+        <div class="profile-details">
+            <div class="profile-name-row">
+                <img alt="flag"
+                     class="flag"
+                     src="https://osu.ppy.sh/images/flags/AU.png"
+                     th:src="${cache.getImageSrc(Users.getFlagUrl(user))}">
+                <span class="username" th:text="${user.username}">ABC</span>
+                <svg class="supporter-heart" th:if="${user.isSupporter}" viewBox="0 0 24 24">
+                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+                </svg>
+                <img alt="team-flag" class="teamFlag"
+                     src="https://assets.ppy.sh/teams/flag/41211/7e1c4a9bf4562f0375e955d230f56e06a579ea1881691b423d0a015572abf645.png"
+                     th:if="${user.team != null}"
+                     th:src="${cache.getImageSrc(user.getTeam().getFlagUrl())}">
+                <span class="teamName" th:if="${user.team != null}" th:text="${user.team.shortName}">TEAM</span>
+            </div>
+            <div style="display: flex; ">
+                <div class="stats-row">
+                    <span class="stat-value"
+                          th:text="${#numbers.formatInteger(user.statistics.pp, 1, 'COMMA')} + 'pp'">3,000pp</span>
+                    <span class="stat-sub" style="margin-left: auto;"
+                          th:text="${user.countryCode} + ' #' + ${user.statistics.rank.country}">AU #150</span>
+                    <span class="stat-value"
+                          th:text="'#' + ${#numbers.formatInteger(user.statistics.globalRank, 1, 'COMMA')}">#123,456,789</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="etx-title">&nbsp;Elitebotix Duel Rating&nbsp;</div>
+
+    <div class="etx-ratings" th:style="'--total: ' + ${data.overall()}">
+
+        <div class="rating-row">
+            <div class="rating-label">SR</div>
+            <div class="progress-wrapper">
+                <div class="progress-track"></div>
+                <div class="diff-badge"
+                     style="--sr: 5.678; background: #ce46ae;"
+                     th:style="|--sr: ${data.overall()}; background: ${Colors.getBeatmapDiffColor(data.overall())};|">
+                    <div class="diff-rating"
+                         th:style="${data.overall() < 6.5 ? 'color: #222;' : 'color: #fff;'}"
+                         th:text="'★ ' + ${Osu.formatStarRating(data.overall())}">
+                        ★ 5.678
+                    </div>
+                </div>
+            </div>
+            <div class="rating-label-sub">Overall</div>
+        </div>
+
+        <div class="rating-row">
+            <div class="rating-label">NM</div>
+            <div class="progress-wrapper">
+                <div class="progress-track"></div>
+                <div class="diff-badge"
+                     style="--sr: 5.123; background: #f14c81;"
+                     th:if="${data.noMod() != null}"
+                     th:style="|--sr: ${data.noMod()}; background: ${Colors.getBeatmapDiffColor(data.noMod())};|">
+                    <div class="diff-rating"
+                         th:style="${data.noMod() < 6.5 ? 'color: #222;' : 'color: #fff;'}"
+                         th:text="'★ ' + ${Osu.formatStarRating(data.noMod())}">
+                        ★ 5.123
+                    </div>
+                    <span aria-label="掉分保护" class="rating-lock" role="img" th:if="${data.noModLimited()}"
+                          title="掉分保护">🔒</span>
+                </div>
+                <div class="diff-badge unavailable" th:if="${data.noMod() == null}">
+                    <div class="diff-rating">N/A</div>
+                </div>
+            </div>
+            <div class="rating-label-sub">NoMod</div>
+        </div>
+
+        <div class="rating-row">
+            <div class="rating-label">HD</div>
+            <div class="progress-wrapper">
+                <div class="progress-track"></div>
+                <div class="diff-badge"
+                     style="--sr: 3.567; background: #f9cf60;"
+                     th:if="${data.hidden() != null}"
+                     th:style="|--sr: ${data.hidden()}; background: ${Colors.getBeatmapDiffColor(data.hidden())};|">
+                    <div class="diff-rating"
+                         th:style="${data.hidden() < 6.5 ? 'color: #222;' : 'color: #fff;'}"
+                         th:text="'★ ' + ${Osu.formatStarRating(data.hidden())}">
+                        ★ 3.567
+                    </div>
+                    <span aria-label="掉分保护" class="rating-lock" role="img" th:if="${data.hiddenLimited()}"
+                          title="掉分保护">🔒</span>
+                </div>
+                <div class="diff-badge unavailable" th:if="${data.hidden() == null}">
+                    <div class="diff-rating">N/A</div>
+                </div>
+            </div>
+            <div class="rating-label-sub">Hidden</div>
+        </div>
+
+        <div class="rating-row">
+            <div class="rating-label">HR</div>
+            <div class="progress-wrapper">
+                <div class="progress-track"></div>
+                <div class="diff-badge"
+                     style="--sr: 5.892; background: #bc48bc;"
+                     th:if="${data.hardRock() != null}"
+                     th:style="|--sr: ${data.hardRock()}; background: ${Colors.getBeatmapDiffColor(data.hardRock())};|">
+                    <div class="diff-rating"
+                         th:style="${data.hardRock() < 6.5 ? 'color: #222;' : 'color: #fff;'}"
+                         th:text="'★ ' + ${Osu.formatStarRating(data.hardRock())}">
+                        ★ 5.892
+                    </div>
+                    <span aria-label="掉分保护" class="rating-lock" role="img" th:if="${data.hardRockLimited()}"
+                          title="掉分保护">🔒</span>
+                </div>
+                <div class="diff-badge unavailable" th:if="${data.hardRock() == null}">
+                    <div class="diff-rating">N/A</div>
+                </div>
+            </div>
+            <div class="rating-label-sub">HardRock</div>
+        </div>
+
+        <div class="rating-row">
+            <div class="rating-label">DT</div>
+            <div class="progress-wrapper">
+                <div class="progress-track"></div>
+                <div class="diff-badge"
+                     style="--sr: 6.999; background: #4e4cc6;"
+                     th:if="${data.doubleTime() != null}"
+                     th:style="|--sr: ${data.doubleTime()}; background: ${Colors.getBeatmapDiffColor(data.doubleTime())};|">
+                    <div class="diff-rating"
+                         th:style="${data.doubleTime() < 6.5 ? 'color: #222;' : 'color: #fff;'}"
+                         th:text="'★ ' + ${Osu.formatStarRating(data.doubleTime())}">
+                        ★ 6.999
+                    </div>
+                    <span aria-label="掉分保护" class="rating-lock" role="img" th:if="${data.doubleTimeLimited()}"
+                          title="掉分保护">🔒</span>
+                </div>
+                <div class="diff-badge unavailable" th:if="${data.doubleTime() == null}">
+                    <div class="diff-rating">N/A</div>
+                </div>
+            </div>
+            <div class="rating-label-sub">DoubleTime</div>
+        </div>
+
+        <div class="rating-row">
+            <div class="rating-label">FM</div>
+            <div class="progress-wrapper">
+                <div class="progress-track"></div>
+                <div class="diff-badge"
+                     style="--sr: 5.432; background: #d9489a;"
+                     th:if="${data.freeMod() != null}"
+                     th:style="|--sr: ${data.freeMod()}; background: ${Colors.getBeatmapDiffColor(data.freeMod())};|">
+                    <div class="diff-rating"
+                         th:style="${data.freeMod() < 6.5 ? 'color: #222;' : 'color: #fff;'}"
+                         th:text="'★ ' + ${Osu.formatStarRating(data.freeMod())}">
+                        ★ 5.432
+                    </div>
+                    <span aria-label="掉分保护" class="rating-lock" role="img" th:if="${data.freeModLimited()}"
+                          title="掉分保护">🔒</span>
+                </div>
+                <div class="diff-badge unavailable" th:if="${data.freeMod() == null}">
+                    <div class="diff-rating">N/A</div>
+                </div>
+            </div>
+            <div class="rating-label-sub">ForceMod</div>
+        </div>
+
+    </div>
+
+    <hr style="margin: 10px; color: white; border: 1px solid white;">
+
+    <div>
+        <div class="ext-extra">
+            <div>
+                <span>Outdated</span>
+                <span th:text="${data.outdated() ? '√' : '×'}">×</span>
+            </div>
+            <span> | </span>
+            <div>
+                <span>Provisional</span>
+                <span th:text="${data.provisional() ? '√' : '×'}">√</span>
+            </div>
+            <div style="margin-left: auto;">
+                <span>Updated At:</span>
+                <span th:text="${data.updatedAt()}">2026-12-14T17:34:50.390Z</span>
+                <span th:text="'(' + ${MiscUtil.getRelativeTimeAgo(data.updatedAt())} + ')'">(12hrs ago)</span>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+
+</body>
+</html>

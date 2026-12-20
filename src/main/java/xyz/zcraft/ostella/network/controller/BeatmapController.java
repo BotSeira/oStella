@@ -4,9 +4,11 @@ import com.google.gson.JsonObject;
 import io.javalin.http.Context;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NonNull;
-import xyz.zcraft.ostella.data.BeatmapAnalysisData;
-import xyz.zcraft.ostella.data.BeatmapData;
-import xyz.zcraft.ostella.data.ScoreType;
+import xyz.zcraft.ostella.api.OsuApi;
+import xyz.zcraft.ostella.api.PerfPlusApi;
+import xyz.zcraft.ostella.data.beatmap.BeatmapAnalysisData;
+import xyz.zcraft.ostella.data.beatmap.BeatmapData;
+import xyz.zcraft.ostella.data.score.ScoreType;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.*;
 import xyz.zcraft.ostella.service.AsyncService;
@@ -77,7 +79,7 @@ public class BeatmapController {
         final int i = requireInt(context, "i");
 
         context.future(() -> executor
-                .enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), ms))
+                .enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), ms))
                 .thenApply(beatmapset -> {
                     if (beatmapset == null)
                         throw new ApiException(ErrorCode.NO_BEATMAPSET_FOUND, "No beatmapset found");
@@ -115,12 +117,12 @@ public class BeatmapController {
         }
 
         context.future(() -> executor
-                .enqueueAsync(() -> roomId == null ? OsuAPI.getCurrentRoom(auth)
-                        : OsuAPI.getRoom(tokenManager.getTokenData(), roomId))
+                .enqueueAsync(() -> roomId == null ? OsuApi.getCurrentRoom(auth)
+                        : OsuApi.getRoom(tokenManager.getTokenData(), roomId))
                 .thenApply(MultiplayerLookup::currentItem)
                 .thenCompose(item -> item.getBeatmap() != null
                         ? java.util.concurrent.CompletableFuture.completedFuture(item.getBeatmap())
-                        : executor.enqueueAsync(() -> OsuAPI.getBeatmap(tokenManager.getTokenData(), item.getBeatmapId())))
+                        : executor.enqueueAsync(() -> OsuApi.getBeatmap(tokenManager.getTokenData(), item.getBeatmapId())))
                 .thenApply(beatmap -> {
                     if (beatmap == null) throw new ApiException(ErrorCode.NO_BEATMAP_FOUND);
                     return beatmap;
@@ -141,7 +143,7 @@ public class BeatmapController {
             default -> throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid score type: " + of);
         };
 
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getUserScores(tokenManager.getTokenData(), u, type, i))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getUserScores(tokenManager.getTokenData(), u, type, i))
                 .thenCompose(scores -> {
                     if (scores == null || scores.isEmpty())
                         throw new ApiException(ErrorCode.NO_SCORE_FOUND, "No scores found");
@@ -155,7 +157,7 @@ public class BeatmapController {
                     context.header("X-Beatmapset-Id", String.valueOf(beatmapsetId));
 
                     return executor
-                            .enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), beatmapsetId))
+                            .enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), beatmapsetId))
                             .thenApply(beatmapset -> {
                                 if (beatmapset != null) tryCache(beatmapset);
                                 return selectBeatmap(beatmapset, beatmapId);
@@ -198,7 +200,7 @@ public class BeatmapController {
     }
 
     private CompletableFuture<BeatmapExtended> loadBeatmap(long beatmapId) {
-        return executor.enqueueAsync(() -> OsuAPI.getBeatmapsetFromBeatmap(tokenManager.getTokenData(), beatmapId))
+        return executor.enqueueAsync(() -> OsuApi.getBeatmapsetFromBeatmap(tokenManager.getTokenData(), beatmapId))
                 .thenApply(beatmapset -> {
                     // Preserve caching before selection, including the missing-map case.
                     if (beatmapset != null) tryCache(beatmapset);
@@ -243,7 +245,7 @@ public class BeatmapController {
         }
 
         context.future(() -> executor
-                .enqueueAsync(() -> OsuAPI.getBeatmapsetFromBeatmap(tokenManager.getTokenData(), beatmapId))
+                .enqueueAsync(() -> OsuApi.getBeatmapsetFromBeatmap(tokenManager.getTokenData(), beatmapId))
                 .thenApply(beatmapset -> {
                     BeatmapExtended beatmap = selectBeatmap(beatmapset, beatmapId);
                     context.header("X-Beatmap-Id", String.valueOf(beatmap.getId()));

@@ -11,7 +11,12 @@ import org.thymeleaf.context.Context;
 import org.thymeleaf.templatemode.TemplateMode;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 import org.thymeleaf.templateresolver.FileTemplateResolver;
-import xyz.zcraft.ostella.data.*;
+import xyz.zcraft.ostella.data.UserPerformanceSummary;
+import xyz.zcraft.ostella.data.beatmap.BeatmapAnalysisData;
+import xyz.zcraft.ostella.data.mp.MultiplayerResultData;
+import xyz.zcraft.ostella.data.score.ScoreAnalysisData;
+import xyz.zcraft.ostella.data.score.ScoreCategoryTotals;
+import xyz.zcraft.ostella.data.score.ScoreEntry;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.ErrorCode;
 import xyz.zcraft.ostella.network.controller.UserController;
@@ -299,6 +304,16 @@ public class RenderService implements AutoCloseable {
         ctx.setVariable("replayPresent", replayPresent);
 
         String finalHtml = templateEngine.process("single-score", ctx);
+
+        return takeScreenshot(finalHtml);
+    }
+
+    public byte[] renderEtxSingle(UserController.EtxData etxData) {
+        Context ctx = createContext();
+        ctx.setVariable("user", etxData.user());
+        ctx.setVariable("data", etxData.data());
+
+        String finalHtml = templateEngine.process("etx-single", ctx);
 
         return takeScreenshot(finalHtml);
     }

@@ -6,9 +6,10 @@ import io.javalin.http.Context;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
-import xyz.zcraft.ostella.data.MultiplayerResultData;
-import xyz.zcraft.ostella.data.MultiplayerRoomScore;
-import xyz.zcraft.ostella.data.MultiplayerRoomWatchState;
+import xyz.zcraft.ostella.api.OsuApi;
+import xyz.zcraft.ostella.data.mp.MultiplayerResultData;
+import xyz.zcraft.ostella.data.mp.MultiplayerRoomScore;
+import xyz.zcraft.ostella.data.mp.MultiplayerRoomWatchState;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.*;
 import xyz.zcraft.ostella.service.AsyncService;
@@ -409,7 +410,7 @@ public class MultiplayerController {
         }
 
         context.future(() -> executor
-                .enqueueAsync(() -> OsuAPI.getCurrentRoom(auth))
+                .enqueueAsync(() -> OsuApi.getCurrentRoom(auth))
                 .thenApply(room -> {
                     if (room == null) {
                         throw new ApiException(ErrorCode.NO_ROOM_FOUND, "User is not in a room!");
@@ -428,7 +429,7 @@ public class MultiplayerController {
         }
 
         context.future(() -> executor
-                .enqueueAsync(() -> OsuAPI.getCurrentRoom(auth))
+                .enqueueAsync(() -> OsuApi.getCurrentRoom(auth))
                 .thenApply(room -> {
                     if (room == null) {
                         throw new ApiException(ErrorCode.NO_ROOM_FOUND, "User is not in a room!");
@@ -458,8 +459,8 @@ public class MultiplayerController {
         RoomVersion version = roomVersion(context);
         context.future(() -> executor
                 .enqueueAsync(() -> switch (version) {
-                    case LAZER -> toWatchState(OsuAPI.getRoom(tokenManager.getTokenData(), roomId));
-                    case STABLE -> toWatchState(OsuAPI.getMatch(tokenManager.getTokenData(), roomId));
+                    case LAZER -> toWatchState(OsuApi.getRoom(tokenManager.getTokenData(), roomId));
+                    case STABLE -> toWatchState(OsuApi.getMatch(tokenManager.getTokenData(), roomId));
                 })
                 .thenAccept(state -> context.status(200)
                         .contentType("application/json")
@@ -484,15 +485,15 @@ public class MultiplayerController {
     }
 
     private MultiplayerResultData getLazerResultData(long roomId, long playlistItemId, Integer customBo, Integer customWarmups) {
-        Room room = OsuAPI.getRoom(tokenManager.getTokenData(), roomId);
+        Room room = OsuApi.getRoom(tokenManager.getTokenData(), roomId);
         Room.PlaylistItem item = findPlaylistItem(room, playlistItemId);
         enrichPlaylistItem(item);
 
-        List<MultiplayerRoomScore> roomScores = OsuAPI.getRoomPlaylistScores(
+        List<MultiplayerRoomScore> roomScores = OsuApi.getRoomPlaylistScores(
                 tokenManager.getTokenData(), roomId, playlistItemId
         );
         List<Room.PlaylistItem> eventItems = isTeamMode(room.getType())
-                ? OsuAPI.getRoomEventPlaylistItems(tokenManager.getTokenData(), roomId)
+                ? OsuApi.getRoomEventPlaylistItems(tokenManager.getTokenData(), roomId)
                 : List.of();
         enrichLazerTeamSnapshot(room, item, roomScores, eventItems);
         MultiplayerResultData.SeriesScore seriesScore = lazerSeriesScore(
@@ -541,7 +542,7 @@ public class MultiplayerController {
     }
 
     private MultiplayerResultData getStableResultData(long matchId, long gameId, Integer customBo, Integer customWarmups) {
-        Match match = OsuAPI.getMatchWithHistory(tokenManager.getTokenData(), matchId);
+        Match match = OsuApi.getMatchWithHistory(tokenManager.getTokenData(), matchId);
         Match.MatchGame game = findMatchGame(match, gameId);
 
         Room room = new Room();
@@ -643,7 +644,7 @@ public class MultiplayerController {
         if (score.getUserId() != null && score.getUserId() > 0) {
             User user = users.computeIfAbsent(
                     score.getUserId(),
-                    id -> OsuAPI.getUser(tokenManager.getTokenData(), id)
+                    id -> OsuApi.getUser(tokenManager.getTokenData(), id)
             );
             score.setUser(user);
         }
@@ -690,7 +691,7 @@ public class MultiplayerController {
                 scores = currentScores;
             } else {
                 try {
-                    scores = OsuAPI.getRoomPlaylistScores(
+                    scores = OsuApi.getRoomPlaylistScores(
                             tokenManager.getTokenData(), room.getId(), item.getId());
                 } catch (ApiException e) {
                     LOG.warn("Failed to include playlist item {} in room {} series score",
@@ -713,7 +714,7 @@ public class MultiplayerController {
 
     private void enrichPlaylistItem(Room.PlaylistItem item) {
         if (item.getBeatmap() == null || item.getBeatmap().getBeatmapset() == null) {
-            BeatmapExtended beatmap = OsuAPI.getBeatmap(tokenManager.getTokenData(), item.getBeatmapId());
+            BeatmapExtended beatmap = OsuApi.getBeatmap(tokenManager.getTokenData(), item.getBeatmapId());
             if (beatmap != null) {
                 item.setBeatmap(beatmap);
             }
@@ -742,7 +743,7 @@ public class MultiplayerController {
             if (scoreBeatmap == null || scoreBeatmap.getBeatmapset() == null) {
                 scoreBeatmap = beatmaps.computeIfAbsent(
                         beatmapId,
-                        id -> OsuAPI.getBeatmap(tokenManager.getTokenData(), id)
+                        id -> OsuApi.getBeatmap(tokenManager.getTokenData(), id)
                 );
                 if (scoreBeatmap != null) {
                     score.setBeatmap(scoreBeatmap);
@@ -753,7 +754,7 @@ public class MultiplayerController {
             if (score.getUser() == null && score.getUserId() != null && score.getUserId() > 0) {
                 User user = users.computeIfAbsent(
                         score.getUserId(),
-                        id -> OsuAPI.getUser(tokenManager.getTokenData(), id)
+                        id -> OsuApi.getUser(tokenManager.getTokenData(), id)
                 );
                 score.setUser(user);
             } else if (score.getUser() != null) {
@@ -783,7 +784,7 @@ public class MultiplayerController {
         if (room.getHost() != null && room.getHost().getId() == ownerId) {
             return room.getHost();
         }
-        return ownerId > 0 ? OsuAPI.getUser(tokenManager.getTokenData(), ownerId) : room.getHost();
+        return ownerId > 0 ? OsuApi.getUser(tokenManager.getTokenData(), ownerId) : room.getHost();
     }
 
     private void enrichDuelProfiles(List<MultiplayerRoomScore> roomScores) {
@@ -801,7 +802,7 @@ public class MultiplayerController {
             if (userId <= 0) {
                 continue;
             }
-            UserExtended user = OsuAPI.getUser(tokenManager.getTokenData(), userId);
+            UserExtended user = OsuApi.getUser(tokenManager.getTokenData(), userId);
             if (user != null) {
                 score.setUser(user);
             }

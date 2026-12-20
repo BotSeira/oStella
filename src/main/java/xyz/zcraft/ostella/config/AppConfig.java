@@ -8,7 +8,8 @@ public record AppConfig(
         ScoreRenderConfig replayRender,
         WebserverConfig webserver,
         PerfPlusConfig performancePlus,
-        List<PpCalculatorConfig> ppCalculators
+        List<PpCalculatorConfig> ppCalculators,
+        ProxyConfig proxy
 ) {
     public AppConfig {
         if (performancePlus == null) performancePlus = new PerfPlusConfig("");

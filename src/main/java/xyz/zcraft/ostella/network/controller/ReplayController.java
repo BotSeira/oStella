@@ -7,11 +7,11 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NonNull;
+import xyz.zcraft.ostella.api.OsuApi;
 import xyz.zcraft.ostella.config.AppConfig;
-import xyz.zcraft.ostella.data.ScoreId;
+import xyz.zcraft.ostella.data.score.ScoreId;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.ErrorCode;
-import xyz.zcraft.ostella.network.OsuAPI;
 import xyz.zcraft.ostella.network.Response;
 import xyz.zcraft.ostella.network.Router;
 import xyz.zcraft.ostella.service.*;
@@ -240,12 +240,12 @@ public class ReplayController {
                         if (id.startsWith("u")) {
                             return id.substring(1);
                         } else if (id.startsWith("@")) {
-                            return String.valueOf(executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), id.substring(1))).join().getId());
+                            return String.valueOf(executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), id.substring(1))).join().getId());
                         }
                         return id;
                     })
                     .map(Long::parseLong)
-                    .map(userId -> executor.enqueueAsync(() -> OsuAPI.getUserBeatmapScore(tokenManager.getTokenData(), userId, m)))
+                    .map(userId -> executor.enqueueAsync(() -> OsuApi.getUserBeatmapScore(tokenManager.getTokenData(), userId, m)))
                     .toList());
 
             scoreFutures.addAll(scoreIds.stream().map(router::getScore).toList());
@@ -284,7 +284,7 @@ public class ReplayController {
             throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, e.getMessage(), e);
         }
 
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getBeatmap(tokenManager.getTokenData(), beatmapId))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getBeatmap(tokenManager.getTokenData(), beatmapId))
                 .thenCompose(beatmap -> executor.enqueueAsync(() -> {
                     if (beatmap == null) {
                         throw new ApiException(ErrorCode.NO_BEATMAP_FOUND, "No beatmap found");
@@ -428,7 +428,7 @@ public class ReplayController {
                 CacheService.cacheBeatmapsetFile(beatmapsetId));
 
         CompletableFuture<BeatmapExtended> beatmapFuture = executor.enqueueAsync(() ->
-                OsuAPI.getBeatmap(tokenManager.getTokenData(), beatmapId));
+                OsuApi.getBeatmap(tokenManager.getTokenData(), beatmapId));
 
         return CompletableFuture.allOf(cacheFuture, beatmapFuture).thenCompose(_ -> {
             if (!cacheFuture.join())
@@ -561,9 +561,9 @@ public class ReplayController {
         Score onlineScore = null;
         if (replay.replayInfo() != null && replay.replayInfo().onlineId() != null
                 && replay.replayInfo().onlineId() > 0) {
-            onlineScore = OsuAPI.getScore(tokenManager.getTokenData(), replay.replayInfo().onlineId());
+            onlineScore = OsuApi.getScore(tokenManager.getTokenData(), replay.replayInfo().onlineId());
         } else if (replay.legacyScoreId() > 0) {
-            onlineScore = OsuAPI.getLegacyScore(tokenManager.getTokenData(), replay.legacyScoreId());
+            onlineScore = OsuApi.getLegacyScore(tokenManager.getTokenData(), replay.legacyScoreId());
         }
 
         if (onlineScore != null) {

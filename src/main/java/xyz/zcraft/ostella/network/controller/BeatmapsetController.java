@@ -8,6 +8,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NonNull;
+import xyz.zcraft.ostella.api.OsuApi;
 import xyz.zcraft.ostella.data.SearchResultItem;
 import xyz.zcraft.ostella.db.SetMetaStore;
 import xyz.zcraft.ostella.exception.ApiException;
@@ -60,7 +61,7 @@ public class BeatmapsetController implements AutoCloseable {
                 return;
             }
             final String q = queryQueue.removeFirst();
-            SetMetaStore.upsertBeatmapset(OsuAPI.searchBeatmapset(tokenManager.getTokenData(), q));
+            SetMetaStore.upsertBeatmapset(OsuApi.searchBeatmapset(tokenManager.getTokenData(), q));
         }), 0, 2, TimeUnit.SECONDS);
 
     }
@@ -143,11 +144,11 @@ public class BeatmapsetController implements AutoCloseable {
         }
 
         context.future(() -> executor
-                .enqueueAsync(() -> roomId == null ? OsuAPI.getCurrentRoom(auth)
-                        : OsuAPI.getRoom(tokenManager.getTokenData(), roomId))
+                .enqueueAsync(() -> roomId == null ? OsuApi.getCurrentRoom(auth)
+                        : OsuApi.getRoom(tokenManager.getTokenData(), roomId))
                 .thenApply(MultiplayerLookup::currentItem)
                 .thenCompose(item -> executor.enqueueAsync(() ->
-                        OsuAPI.getBeatmapsetFromBeatmap(tokenManager.getTokenData(), item.getBeatmapId())))
+                        OsuApi.getBeatmapsetFromBeatmap(tokenManager.getTokenData(), item.getBeatmapId())))
                 .thenApply(beatmapset -> {
                     if (beatmapset == null) throw new ApiException(ErrorCode.NO_BEATMAPSET_FOUND);
                     return beatmapset;
@@ -161,7 +162,7 @@ public class BeatmapsetController implements AutoCloseable {
         context.future(() -> router.scoreController.getScoreFromRefAsync(context)
                 .thenCompose(score -> {
                     if (score == null) throw new ApiException(ErrorCode.NO_SCORE_FOUND);
-                    return executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), score.getBeatmapset().getId()));
+                    return executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), score.getBeatmapset().getId()));
                 })
                 .thenAccept(beatmapset -> context.status(200).result(
                         new Response(true, "Success", beatmapsetLookupData(beatmapset)).toString()
@@ -170,7 +171,7 @@ public class BeatmapsetController implements AutoCloseable {
 
     private void lookupBeatmapsetOfMapAsync(@NotNull Context context) {
         final long m = requireLong(context, "m");
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getBeatmapsetFromBeatmap(tokenManager.getTokenData(), m))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getBeatmapsetFromBeatmap(tokenManager.getTokenData(), m))
                 .thenAccept(beatmapset -> context.status(200).result(
                         new Response(true, "Success", beatmapsetLookupData(beatmapset)).toString()
                 )));
@@ -180,7 +181,7 @@ public class BeatmapsetController implements AutoCloseable {
         final long ms = requirePathLong(context, "beatmapsetId");
         final var verbosity = ResponseVerbosity.forJson(context);
 
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), ms))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), ms))
                 .thenApply(beatmapset -> prepareBeatmapsetResponse(beatmapset, context))
                 .thenCompose(beatmapset -> ImageResponse.respond(
                         context, beatmapset, verbosity::project, renderer::renderBeatmapset,
@@ -189,7 +190,7 @@ public class BeatmapsetController implements AutoCloseable {
 
     private void lookupBeatmapsetOfIdAsync(@NotNull Context context) {
         final long ms = requireLong(context, "ms");
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), ms))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), ms))
                 .thenAccept(beatmapset -> context.status(200).result(
                         new Response(true, "Success", beatmapsetLookupData(beatmapset)).toString()
                 )));
@@ -254,7 +255,7 @@ public class BeatmapsetController implements AutoCloseable {
     public void getBeatmapsetBg(@NotNull Context context) {
         final long ms = requirePathLong(context, "beatmapsetId");
         final boolean json = ImageResponse.wantsJson(context);
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), ms))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), ms))
                 .thenAccept(beatmapset -> {
                     if (beatmapset == null) throw new ApiException(ErrorCode.NO_BEATMAPSET_FOUND);
                     context.header("X-Beatmapset-Id", beatmapset.getId().toString());
@@ -277,7 +278,7 @@ public class BeatmapsetController implements AutoCloseable {
     public void searchBeatmapset(@NotNull Context context) {
         final String query = requireString(context, "q");
 
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.searchBeatmapset(tokenManager.getTokenData(), query))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.searchBeatmapset(tokenManager.getTokenData(), query))
                 .thenApply(result -> {
                     SetMetaStore.upsertBeatmapset(result);
                     if (result == null || result.isEmpty()) throw new ApiException(ErrorCode.NO_BEATMAPSET_FOUND);
@@ -310,7 +311,7 @@ public class BeatmapsetController implements AutoCloseable {
                         CompletableFuture.supplyAsync(
                                 () -> CacheService.getBeatmapsetJsonCache(id)
                                         .orElseGet(() -> {
-                                            Beatmapset fetched = OsuAPI.getBeatmapset(tokenManager.getTokenData(), id);
+                                            Beatmapset fetched = OsuApi.getBeatmapset(tokenManager.getTokenData(), id);
                                             if (fetched != null) CacheService.tryCache(fetched);
                                             return fetched;
                                         })

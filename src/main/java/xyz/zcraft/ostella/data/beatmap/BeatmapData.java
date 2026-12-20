@@ -1,4 +1,4 @@
-package xyz.zcraft.ostella.data;
+package xyz.zcraft.ostella.data.beatmap;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;

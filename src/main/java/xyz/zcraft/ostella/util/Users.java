@@ -1,7 +1,7 @@
 package xyz.zcraft.ostella.util;
 
 import lombok.Setter;
-import xyz.zcraft.ostella.data.ScoreChange;
+import xyz.zcraft.ostella.data.score.ScoreChange;
 import xyz.zcraft.osu.model.User;
 import xyz.zcraft.osu.model.UserExtended;
 
