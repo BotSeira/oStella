@@ -271,8 +271,8 @@
             align-items: center;
             justify-content: center;
             margin: 10px;
-            gap: 16px;
-            font-size: 1.2em;
+            gap: 8px;
+            font-size: 1.1em;
         }
     </style>
 </head>
@@ -464,7 +464,7 @@
                 <span th:text="${data.provisional() ? '√' : '×'}">√</span>
             </div>
             <div style="margin-left: auto;">
-                <span>Updated At:</span>
+                <span>Updated At</span>
                 <span th:text="${data.updatedAt()}">2026-12-14T17:34:50.390Z</span>
                 <span th:text="'(' + ${MiscUtil.getRelativeTimeAgo(data.updatedAt())} + ')'">(12hrs ago)</span>
             </div>
