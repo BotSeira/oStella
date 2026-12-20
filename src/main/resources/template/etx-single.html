@@ -325,7 +325,7 @@
                      th:style="|--sr: ${data.overall()}; background: ${Colors.getBeatmapDiffColor(data.overall())};|">
                     <div class="diff-rating"
                          th:style="${data.overall() < 6.5 ? 'color: #222;' : 'color: #fff;'}"
-                         th:text="'★ ' + ${Osu.formatStarRating(data.overall())}">
+                         th:text="'★ ' + ${#numbers.formatDecimal(data.overall(), 1, 3, 'POINT')}">
                         ★ 5.678
                     </div>
                 </div>
@@ -343,7 +343,7 @@
                      th:style="|--sr: ${data.noMod()}; background: ${Colors.getBeatmapDiffColor(data.noMod())};|">
                     <div class="diff-rating"
                          th:style="${data.noMod() < 6.5 ? 'color: #222;' : 'color: #fff;'}"
-                         th:text="'★ ' + ${Osu.formatStarRating(data.noMod())}">
+                         th:text="'★ ' + ${#numbers.formatDecimal(data.noMod(), 1, 3, 'POINT')}">
                         ★ 5.123
                     </div>
                     <span aria-label="掉分保护" class="rating-lock" role="img" th:if="${data.noModLimited()}"
@@ -366,7 +366,7 @@
                      th:style="|--sr: ${data.hidden()}; background: ${Colors.getBeatmapDiffColor(data.hidden())};|">
                     <div class="diff-rating"
                          th:style="${data.hidden() < 6.5 ? 'color: #222;' : 'color: #fff;'}"
-                         th:text="'★ ' + ${Osu.formatStarRating(data.hidden())}">
+                         th:text="'★ ' + ${#numbers.formatDecimal(data.hidden(), 1, 3, 'POINT')}">
                         ★ 3.567
                     </div>
                     <span aria-label="掉分保护" class="rating-lock" role="img" th:if="${data.hiddenLimited()}"
@@ -389,7 +389,7 @@
                      th:style="|--sr: ${data.hardRock()}; background: ${Colors.getBeatmapDiffColor(data.hardRock())};|">
                     <div class="diff-rating"
                          th:style="${data.hardRock() < 6.5 ? 'color: #222;' : 'color: #fff;'}"
-                         th:text="'★ ' + ${Osu.formatStarRating(data.hardRock())}">
+                         th:text="'★ ' + ${#numbers.formatDecimal(data.hardRock(), 1, 3, 'POINT')}">
                         ★ 5.892
                     </div>
                     <span aria-label="掉分保护" class="rating-lock" role="img" th:if="${data.hardRockLimited()}"
@@ -412,7 +412,7 @@
                      th:style="|--sr: ${data.doubleTime()}; background: ${Colors.getBeatmapDiffColor(data.doubleTime())};|">
                     <div class="diff-rating"
                          th:style="${data.doubleTime() < 6.5 ? 'color: #222;' : 'color: #fff;'}"
-                         th:text="'★ ' + ${Osu.formatStarRating(data.doubleTime())}">
+                         th:text="'★ ' + ${#numbers.formatDecimal(data.doubleTime(), 1, 3, 'POINT')}">
                         ★ 6.999
                     </div>
                     <span aria-label="掉分保护" class="rating-lock" role="img" th:if="${data.doubleTimeLimited()}"
@@ -435,7 +435,7 @@
                      th:style="|--sr: ${data.freeMod()}; background: ${Colors.getBeatmapDiffColor(data.freeMod())};|">
                     <div class="diff-rating"
                          th:style="${data.freeMod() < 6.5 ? 'color: #222;' : 'color: #fff;'}"
-                         th:text="'★ ' + ${Osu.formatStarRating(data.freeMod())}">
+                         th:text="'★ ' + ${#numbers.formatDecimal(data.freeMod(), 1, 3, 'POINT')}">
                         ★ 5.432
                     </div>
                     <span aria-label="掉分保护" class="rating-lock" role="img" th:if="${data.freeModLimited()}"
