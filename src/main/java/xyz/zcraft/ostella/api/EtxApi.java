@@ -18,7 +18,7 @@ import java.net.http.HttpResponse;
 
 public class EtxApi {
     private static final Logger LOG = LogManager.getLogger(EtxApi.class);
-    private static final String BASE_URL = "https://www.eliteronix.de/elitebotix/api";
+    private static final String BASE_URL = "https://elitebotix.eliteronix.de/elitebotix/api";
     private static final Gson GSON = new Gson();
     private static HttpClient client = HttpClient.newBuilder().build();
 
