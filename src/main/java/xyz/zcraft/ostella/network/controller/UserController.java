@@ -882,7 +882,7 @@ public class UserController {
                     }
 
                     return executor.enqueueAsync(() -> EtxApi.getEtxProfile(userId))
-                            .thenApply(etx -> new EtxData(user, etx.duelRating()));
+                            .thenApply(etx -> new EtxData(user, etx == null ? null : etx.duelRating()));
                 })
                 .thenCompose(data -> ImageResponse.respond(ctx, data, this::renderEtx, renderer.getRenderExecutor()))
         );

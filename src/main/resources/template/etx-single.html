@@ -282,6 +282,7 @@
 <body>
 
 <div class="root">
+
     <div class="profile-main">
         <img alt="avatar" class="avatar" src="https://a.ppy.sh/2"
              th:classappend="${user.isOnline() ? ' avatar-online' : ''}"
@@ -317,7 +318,9 @@
 
     <div class="etx-title">&nbsp;Elitebotix Duel Rating&nbsp;</div>
 
-    <div class="etx-ratings" th:style="'--total: ' + ${data.overall()}">
+    <div class="etx-ratings"
+         th:if="${data != null && data.overall() != null}"
+         th:style="'--total: ' + ${data.overall()}">
 
         <div class="rating-row">
             <div class="rating-label">SR</div>
@@ -453,9 +456,14 @@
 
     </div>
 
+    <div style="text-align: center;" th:if="${data == null || data.overall() == null}">
+        <div style="font-size: 2em;">No ETX Data Available</div>
+        <div>Try update via Discord bot</div>
+    </div>
+
     <hr style="margin: 10px; color: white; border: 1px solid white;">
 
-    <div>
+    <div th:if="${data != null && data.overall() != null}">
         <div class="ext-extra">
             <div>
                 <span>Outdated</span>

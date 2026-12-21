@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.Nullable;
 import xyz.zcraft.ostella.config.ConfiguredProxy;
 import xyz.zcraft.ostella.data.etx.EtxProfile;
 import xyz.zcraft.ostella.exception.ApiException;
@@ -41,6 +42,7 @@ public class EtxApi {
                 .header("Accept", "application/json");
     }
 
+    @Nullable
     public static EtxProfile getEtxProfile(long userId) {
         LOG.debug("Getting ETX for user {}", userId);
         try {
@@ -56,10 +58,8 @@ public class EtxApi {
             }
 
             if (response.statusCode() >= 400) {
-                throw new ApiException(
-                        ErrorCode.USER_FETCH_FAILED,
-                        "ETX API returned status " + response.statusCode() + " for user " + userId
-                );
+                LOG.error("ETX returned status code {} for user {}", response.statusCode(), userId);
+                return null;
             }
 
             JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
