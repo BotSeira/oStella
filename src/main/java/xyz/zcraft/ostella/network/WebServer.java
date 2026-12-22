@@ -104,6 +104,7 @@ public class WebServer implements Closeable {
                     .post("/users/leaderboards", router.leaderboardController::getLeaderboard)
                     .post("/users/scores/recent/batch", router.userController::getRecentScoresBatch)
                     .get("/users/{userId}", router.userController::getUserInfo)
+                    .get("/users/{userId}/history", router.userController::getUserHistory)
                     .get("/users/{userId}/card", router.userController::getUserCard)
                     .get("/users/{userId}/etx", router.userController::getUserEtx)
                     .get("/users/{userId}/rank", router.userController::getUserRank)

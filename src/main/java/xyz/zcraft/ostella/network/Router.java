@@ -56,7 +56,6 @@ public class Router implements Closeable {
     final WhatIfController whatIfController;
     @Getter
     private final HashMap<String, PpCalculatorService> ppCalculatorServices;
-    private final Runnable detachWhatIfObserver;
 
     public Router(AppConfig conf, TokenManager tokenManager) throws IOException {
         this.conf = conf;
@@ -85,8 +84,6 @@ public class Router implements Closeable {
 
         this.replayService = new ReplayService(conf);
         this.replayController = new ReplayController(this);
-
-        this.detachWhatIfObserver = OsuApi.addUserStatObserver(whatIf::observe);
 
         this.ppCalculatorServices = new HashMap<>();
 
@@ -215,7 +212,6 @@ public class Router implements Closeable {
     public void close() {
         beatmapsetController.close();
         ppCalculatorServices.values().forEach(PpCalculatorService::close);
-        detachWhatIfObserver.run();
         whatIf.close();
         autoCache.close();
         executor.close();

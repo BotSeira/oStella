@@ -10,6 +10,7 @@ import xyz.zcraft.ostella.data.mp.MultiplayerRoomScore;
 import xyz.zcraft.ostella.data.score.ScoreFilter;
 import xyz.zcraft.ostella.data.score.ScoreType;
 import xyz.zcraft.ostella.db.SetMetaStore;
+import xyz.zcraft.ostella.db.UserStatisticsStore;
 import xyz.zcraft.ostella.db.data.UserStatRecord;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.ErrorCode;
@@ -39,11 +40,6 @@ public class OsuApi {
     private static final int USER_SCORES_PAGE_LIMIT = 100;
     private static final CopyOnWriteArrayList<Consumer<UserStatRecord>> USER_STAT_OBSERVERS = new CopyOnWriteArrayList<>();
 
-    public static Runnable addUserStatObserver(Consumer<UserStatRecord> observer) {
-        USER_STAT_OBSERVERS.add(observer);
-        return () -> USER_STAT_OBSERVERS.remove(observer);
-    }
-
     public static void setProxy(ConfiguredProxy proxy) {
         if (client != null && !client.isTerminated()) {
             try {
@@ -57,15 +53,10 @@ public class OsuApi {
     }
 
     private static void observeUser(User user) {
-        if (ApiActivity.isBackground() || USER_STAT_OBSERVERS.isEmpty()) return;
-        final var sample = UserStatRecord.from(user);
-        for (var observer : USER_STAT_OBSERVERS) {
-            try {
-                observer.accept(sample);
-            } catch (RuntimeException e) {
-                LOG.warn("Unable to collect whatif sample", e);
-            }
-        }
+        if (user == null || ApiActivity.isBackground()) return;
+        final UserStatRecord record = UserStatRecord.from(user);
+        UserStatisticsStore.updateStat(record);
+        UserStatisticsStore.recordHistory(record);
     }
 
     private static <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler)

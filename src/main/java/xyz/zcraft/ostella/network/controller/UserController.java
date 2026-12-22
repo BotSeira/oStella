@@ -16,6 +16,7 @@ import xyz.zcraft.ostella.data.etx.EtxDuelRating;
 import xyz.zcraft.ostella.data.score.*;
 import xyz.zcraft.ostella.db.ScoreStore;
 import xyz.zcraft.ostella.db.SetMetaStore;
+import xyz.zcraft.ostella.db.UserStatisticsStore;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.*;
 import xyz.zcraft.ostella.service.AsyncService;
@@ -885,6 +886,18 @@ public class UserController {
                             .thenApply(etx -> new EtxData(user, etx == null ? null : etx.duelRating()));
                 })
                 .thenCompose(data -> ImageResponse.respond(ctx, data, this::renderEtx, renderer.getRenderExecutor()))
+        );
+    }
+
+    public void getUserHistory(@NotNull Context ctx) {
+        final long userId = requirePathLong(ctx, "userId");
+        final Integer days = optionalInteger(ctx, "days", 1);
+
+        ctx.future(() -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
+                .thenAccept(u -> {
+                    var records = UserStatisticsStore.getUserHistory(userId, days);
+                    putResult(ctx, Map.of("user", u, "history", records));
+                })
         );
     }
 

@@ -107,10 +107,6 @@ public final class WhatIfService implements AutoCloseable {
         if (executor instanceof ExecutorService worker) worker.shutdownNow();
     }
 
-    public synchronized void observe(UserStatRecord record) {
-        if (!closed && record != null && record.valid()) UserStatisticsStore.updateStat(record);
-    }
-
     public synchronized void maintain() {
         if (closed || !refreshing.compareAndSet(false, true)) return;
         try {
@@ -141,7 +137,10 @@ public final class WhatIfService implements AutoCloseable {
             var fetched = fetcher.apply(idsToRefresh).stream()
                     .filter(s -> s != null && s.valid() && idsToRefresh.contains(s.userId()))
                     .toList();
-            if (!closed) UserStatisticsStore.updateStat(fetched);
+            if (!closed) {
+                UserStatisticsStore.updateStats(fetched);
+                UserStatisticsStore.recordHistories(fetched);
+            }
         } catch (Exception e) {
             LOG.warn("Whatif update failed; retaining snapshot and pending samples: {}", e.getMessage());
         } finally {

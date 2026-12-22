@@ -147,6 +147,47 @@ public class SqliteDatabase {
         ).contains(name);
     }
 
+    static void ensureColumn(
+            Connection connection, String tableName, String columnName, String type, boolean notNull, Object defaultValue
+    ) throws Exception {
+        if (hasColumn(connection, tableName, columnName)) {
+            return;
+        }
+        String alterSql = "ALTER TABLE " + tableName +
+                " ADD COLUMN " + columnName + " " + type + " " +
+                (notNull ? " NOT NULL " : "") +
+                (defaultValue != null ? " DEFAULT " + defaultValue : "");
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(alterSql);
+        }
+    }
+
+    private static boolean hasColumn(Connection connection, String tableName, String columnName) throws Exception {
+        String product = connection.getMetaData().getDatabaseProductName().toLowerCase();
+        if (product.contains("sqlite")) {
+            String pragma = "PRAGMA table_info(" + tableName + ")";
+            try (Statement statement = connection.createStatement();
+                 ResultSet rs = statement.executeQuery(pragma)) {
+                while (rs.next()) {
+                    if (columnName.equalsIgnoreCase(rs.getString("name"))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+
+        DatabaseMetaData metaData = connection.getMetaData();
+        try (ResultSet rs = metaData.getColumns(connection.getCatalog(), null, tableName, columnName)) {
+            if (rs.next()) {
+                return true;
+            }
+        }
+        try (ResultSet rs = metaData.getColumns(connection.getCatalog(), null, tableName.toUpperCase(), columnName.toUpperCase())) {
+            return rs.next();
+        }
+    }
+
     public record QueryResult(List<String> columns, List<List<String>> rows, boolean truncated) {
     }
 }
