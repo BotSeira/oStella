@@ -25,7 +25,7 @@
         }
 
         .score-card {
-            width: 650px;
+            width: 700px;
             /*border-radius: 16px;*/
             display: flex;
             flex-direction: column;
@@ -378,8 +378,9 @@
         }
 
         .chart {
-            width: 236px;
-            height: 170px;
+            width: 300px;
+            height: 180px;
+            scale: 1.2;
             flex: none;
         }
 
@@ -573,7 +574,7 @@
                     <td class="delta"></td>
                 </tr>
                 <tr>
-                    <td>Speed</td>
+                    <td data-axis="Spd">Speed</td>
                     <td th:text="${#numbers.formatDecimal(current.difficulty().speedDifficulty(), 1, 2, 'POINT')}">
                         3.21
                     </td>
@@ -583,7 +584,7 @@
                     <td class="delta"></td>
                 </tr>
                 <tr>
-                    <td>Reading</td>
+                    <td data-axis="Read">Reading</td>
                     <td th:text="${#numbers.formatDecimal(current.difficulty().readingDifficulty(), 1, 2, 'POINT')}">
                         2.14
                     </td>
@@ -631,19 +632,19 @@
                     <td class="delta"></td>
                 </tr>
                 <tr>
-                    <td>Speed</td>
+                    <td data-axis="Spd">Speed</td>
                     <td th:text="${#numbers.formatDecimal(current.performance().speed(), 1, 2, 'POINT')}">81.72</td>
                     <td th:text="${#numbers.formatDecimal(reworked.performance().speed(), 1, 2, 'POINT')}">90.18</td>
                     <td class="delta"></td>
                 </tr>
                 <tr>
-                    <td>Accuracy</td>
+                    <td data-axis="Acc">Accuracy</td>
                     <td th:text="${#numbers.formatDecimal(current.performance().accuracy(), 1, 2, 'POINT')}">52.16</td>
                     <td th:text="${#numbers.formatDecimal(reworked.performance().accuracy(), 1, 2, 'POINT')}">52.16</td>
                     <td class="delta"></td>
                 </tr>
                 <tr>
-                    <td>Reading</td>
+                    <td data-axis="Read">Reading</td>
                     <td th:text="${#numbers.formatDecimal(current.performance().reading(), 1, 2, 'POINT')}">32.45</td>
                     <td th:text="${#numbers.formatDecimal(reworked.performance().reading(), 1, 2, 'POINT')}">44.31</td>
                     <td class="delta"></td>
