@@ -19,6 +19,7 @@ import xyz.zcraft.ostella.network.Response;
 import xyz.zcraft.ostella.network.Router;
 import xyz.zcraft.ostella.service.AsyncService;
 import xyz.zcraft.ostella.service.CacheService;
+import xyz.zcraft.ostella.service.PpCalculatorService;
 import xyz.zcraft.ostella.service.RenderService;
 import xyz.zcraft.ostella.util.RequestUtil;
 import xyz.zcraft.ostella.util.Scores;
@@ -30,10 +31,8 @@ import xyz.zcraft.osu.parser.BeatmapParser;
 import xyz.zcraft.osu.parser.BeatmapPatternAnalyzer;
 import xyz.zcraft.osu.parser.OsuParser;
 import xyz.zcraft.osu.parser.data.MapConditions;
-import xyz.zcraft.osu.parser.data.beatmap.BeatmapAttributes;
-import xyz.zcraft.osu.parser.data.beatmap.BeatmapPatternAnalysis;
-import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
-import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
+import xyz.zcraft.osu.parser.data.PerformanceAttributes;
+import xyz.zcraft.osu.parser.data.beatmap.*;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
 import xyz.zcraft.osu.parser.exception.ParseException;
 
@@ -148,8 +147,12 @@ public class ScoreController {
 
     public void getScoreById(@NotNull Context context) {
         final long scoreId = requirePathScoreId(context, "scoreId");
+        context.future(() -> loadScore(context, scoreId, true)
+                .thenCompose(score -> ImageResponse.respond(context, score, this::renderScore, renderer.getRenderExecutor())));
+    }
 
-        context.future(() -> router.getScore(scoreId)
+    private CompletableFuture<Score> loadScore(Context context, long scoreId, boolean requireExtendedUser) {
+        return router.getScore(scoreId)
                 .thenApply(score -> {
                     if (score == null) throw new ApiException(ErrorCode.NO_SCORE_FOUND);
                     context.header("X-Beatmap-Id", String.valueOf(Scores.getBeatmapId(score)))
@@ -157,7 +160,7 @@ public class ScoreController {
                     return score;
                 })
                 .thenCompose(score -> {
-                    if (score.getUser() != null && score.getUser() instanceof UserExtended)
+                    if (score.getUser() != null && (!requireExtendedUser || score.getUser() instanceof UserExtended))
                         return CompletableFuture.completedFuture(score);
                     return executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), score.getUserId()))
                             .thenApply(user -> {
@@ -190,8 +193,69 @@ public class ScoreController {
                                 tryCache(beatmapset);
                                 return score;
                             });
+                });
+    }
+
+    public void getReworkedScore(@NotNull Context context) {
+        final long scoreId = requirePathScoreId(context, "scoreId");
+        final String version = requireString(context, "version");
+        final var calculator = router.getPpCalculatorServices().get(version);
+        if (calculator == null) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Calculator '%s' not found".formatted(version));
+        }
+
+        context.future(() -> loadScore(context, scoreId, false).thenCompose(score -> {
+            // simulate osu infers the 300 count from the entire map.
+            if ((score.getRulesetId() != null && score.getRulesetId() != 0) || Boolean.FALSE.equals(score.getPassed())) {
+                throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Only passed osu!standard scores can be simulated");
+            }
+            return executor.enqueueAsync(() -> CacheService.getBeatmapPath(Scores.getBeatmapId(score)))
+                    .thenCompose(path -> recalculate(context, score, path, calculator));
+        }));
+    }
+
+    private CompletableFuture<Void> recalculate(Context context, Score score, Path path, PpCalculatorService calculator) {
+        final OsuBeatmap beatmap;
+        final Attributes current;
+        try {
+            beatmap = BeatmapParser.parseBeatmap(path);
+            current = new Attributes(OsuParser.getBeatmapDiffAttr(beatmap, score.getMods()),
+                    OsuParser.getScorePerfAttr(score, beatmap));
+        } catch (ParseException e) {
+            throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
+        } catch (AnalyzeException e) {
+            throw new ApiException(ErrorCode.CALCULATION_FAILED, e);
+        }
+
+        final long tickMisses = score.getStatistics().getOrDefault("large_tick_miss",
+                score.getMaximumStatistics() == null ? 0L : Scores.getSliderTickMax(score) - Scores.getSliderTick(score));
+        final long tailMisses = score.getStatistics().getOrDefault("slider_tail_miss",
+                score.getMaximumStatistics() == null ? 0L : Scores.getSliderEndMax(score) - Scores.getSliderEnd(score));
+        return calculator.enqueueScoreCalculation(path, score.getMods(), Math.toIntExact(score.getMaxCombo()),
+                        Math.toIntExact(Scores.getOkCount(score)), Math.toIntExact(Scores.getMehCount(score)),
+                        Math.toIntExact(Scores.getMissCount(score)), score.getAccuracy(),
+                        Math.toIntExact(Math.max(0, tickMisses)), Math.toIntExact(Math.max(0, tailMisses)))
+                .handle((result, error) -> {
+                    if (error != null) {
+                        LOG.error("Failed to recalculate score {} with {}", score.getId(), calculator.getName(), error);
+                        throw new ApiException(ErrorCode.CALCULATION_FAILED);
+                    }
+                    return new ScoreComparison(score, calculator.getName(), current,
+                            new Attributes(result.difficultyAttributes(), result.performanceAttributes()));
                 })
-                .thenCompose(score -> ImageResponse.respond(context, score, this::renderScore, renderer.getRenderExecutor())));
+                .thenCompose(data -> ImageResponse.respond(context, data, comparison -> {
+                    try {
+                        return renderer.renderReworkedScore(comparison, BeatmapAnalyzer.calculateProperties(beatmap, score.getMods()));
+                    } catch (AnalyzeException e) {
+                        throw new ApiException(ErrorCode.CALCULATION_FAILED, e);
+                    }
+                }, renderer.getRenderExecutor()));
+    }
+
+    public record Attributes(DifficultyAttributes difficulty, PerformanceAttributes performance) {
+    }
+
+    public record ScoreComparison(Score score, String version, Attributes current, Attributes reworked) {
     }
 
     private byte[] renderScore(Score score) {

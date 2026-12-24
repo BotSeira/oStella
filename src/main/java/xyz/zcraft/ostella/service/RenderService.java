@@ -19,6 +19,7 @@ import xyz.zcraft.ostella.data.score.ScoreCategoryTotals;
 import xyz.zcraft.ostella.data.score.ScoreEntry;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.ErrorCode;
+import xyz.zcraft.ostella.network.controller.ScoreController;
 import xyz.zcraft.ostella.network.controller.UserController;
 import xyz.zcraft.ostella.util.*;
 import xyz.zcraft.osu.model.*;
@@ -306,6 +307,15 @@ public class RenderService implements AutoCloseable {
         String finalHtml = templateEngine.process("single-score", ctx);
 
         return takeScreenshot(finalHtml);
+    }
+
+    public byte[] renderReworkedScore(ScoreController.ScoreComparison data, BeatmapSpecs spec) {
+        Context ctx = createContext();
+        ctx.setVariable("score", data.score());
+        ctx.setVariable("diff", spec);
+        ctx.setVariable("current", data.current());
+        ctx.setVariable("reworked", data.reworked());
+        return takeScreenshot(templateEngine.process("reworked-single-score", ctx));
     }
 
     public byte[] renderEtxSingle(UserController.EtxData etxData) {

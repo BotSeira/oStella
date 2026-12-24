@@ -136,10 +136,9 @@ public class PpCalculatorService implements AutoCloseable {
         var command = new ArrayList<>(Arrays.stream(config.cmd().split(" ")).toList());
 
         command.addAll(List.of(
-                "simulate", "osu",
+                "simulate", "osu", beatmap.toAbsolutePath().toString(),
                 "--mehs", String.valueOf(mehs),
                 "--goods", String.valueOf(goods),
-                "--misses", String.valueOf(misses),
                 "--misses", String.valueOf(misses),
                 "--accuracy", String.valueOf(accuracy * 100),
                 "--combo", String.valueOf(combo),
@@ -190,9 +189,18 @@ public class PpCalculatorService implements AutoCloseable {
         if (result.has("score") && result.get("score").isJsonObject()) {
             normalizeAccuracy(result.getAsJsonObject("score"), "accuracy");
         }
+        // Optional CLI estimates can be null, while osuParser records use primitive doubles.
+        for (String key : List.of("performance_attributes", "difficulty_attributes")) {
+            if (result.has(key) && result.get(key).isJsonObject()) {
+                result.getAsJsonObject(key).entrySet().removeIf(entry -> entry.getValue().isJsonNull());
+            }
+        }
         final CalculatedSingleScore calc = GSON.fromJson(result, CalculatedSingleScore.class);
 
-        LOG.info("Calculation completed on beatmap {}", calc.score().beatmapId());
+        if (calc.score() == null || calc.performanceAttributes() == null || calc.difficultyAttributes() == null) {
+            throw new IOException("Incomplete score calculation result");
+        }
+        LOG.info("Calculation completed on beatmap {}", beatmap.getFileName());
 
         return calc;
     }
