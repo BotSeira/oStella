@@ -11,6 +11,7 @@ import xyz.zcraft.ostella.api.EtxApi;
 import xyz.zcraft.ostella.api.OsuApi;
 import xyz.zcraft.ostella.data.CalculatedProfileScore;
 import xyz.zcraft.ostella.data.PerformanceBreakdown;
+import xyz.zcraft.ostella.data.ProfileCalculation;
 import xyz.zcraft.ostella.data.ReworkedScore;
 import xyz.zcraft.ostella.data.etx.EtxDuelRating;
 import xyz.zcraft.ostella.data.score.*;
@@ -21,7 +22,6 @@ import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.*;
 import xyz.zcraft.ostella.service.AsyncService;
 import xyz.zcraft.ostella.service.CacheService;
-import xyz.zcraft.ostella.service.PpCalculatorService;
 import xyz.zcraft.ostella.service.RenderService;
 import xyz.zcraft.ostella.util.ScoreListRange;
 import xyz.zcraft.ostella.util.Scores;
@@ -771,14 +771,8 @@ public class UserController {
 
     public void getReworkedBests(@NotNull Context ctx) {
         final long userId = requirePathLong(ctx, "userId");
-        final String calculatorVersion = requireString(ctx, "version");
+        var calculators = router.calculators(ctx);
         final var verbosity = ResponseVerbosity.forJson(ctx);
-
-        final PpCalculatorService calculator = router.getPpCalculatorServices().get(calculatorVersion);
-
-        if (calculator == null) {
-            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Calculator '%s' not found".formatted(calculatorVersion));
-        }
 
         ctx.future(() -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
                 .thenCompose(user -> {
@@ -805,25 +799,15 @@ public class UserController {
                                     CacheService.getBeatmapPath(bestScore.getBeatmapId());
                                 }
 
-                                return calculator.enqueueProfileCalculation(user.getId())
-                                        .thenApply(calc -> {
-                                            ArrayList<ReworkedScore> scores = new ArrayList<>(200);
-                                            for (CalculatedProfileScore score : calc.scores()) {
-                                                try {
-                                                    scores.add(toReworkedScore(score, beatmaps, beatmapsets));
-                                                } catch (ParseException e) {
-                                                    throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
-                                                } catch (AnalyzeException e) {
-                                                    throw new ApiException(ErrorCode.SCORE_PARSE_FAILED, e);
-                                                }
-                                            }
-                                            scores.sort(Comparator.comparingDouble(ReworkedScore::localPp).reversed());
-                                            return new ReworkedBestData(
-                                                    user, scores,
-                                                    calc.livePp(), calc.localPp(), calc.playcountPp(), calc.pp(),
-                                                    calculator.getName(), calculator.getDescription()
-                                            );
-                                        })
+                                CompletableFuture<ProfileCalculation> current = calculators.base() == null
+                                        ? CompletableFuture.completedFuture(null)
+                                        : calculators.base().enqueueProfileCalculation(userId);
+                                return current.thenCombine(calculators.target().enqueueProfileCalculation(userId),
+                                                (base, calc) -> new ReworkedBestData(
+                                                        user, reworkedScores(base, calc, beatmaps, beatmapsets),
+                                                        base == null ? calc.livePp() : base.localPp(),
+                                                        calc.localPp(), calc.playcountPp(), calc.pp(),
+                                                        calculators.label(), calculators.target().getDescription()))
                                         .thenCompose(data -> ImageResponse.respond(
                                                 ctx, data, verbosity::project, this::renderReworkedBest, renderer.getRenderExecutor()
                                         ));
@@ -831,8 +815,45 @@ public class UserController {
                 }));
     }
 
+    private List<ReworkedScore> reworkedScores(
+            ProfileCalculation base, ProfileCalculation target, Map<Long, Beatmap> beatmaps, Map<Long, Beatmapset> beatmapsets
+    ) {
+        // The CLI returns each profile in descending local PP order. Match by score ID, not by rank.
+        Map<Long, Integer> positions = new HashMap<>();
+        if (base != null) {
+            for (int i = 0; i < base.scores().size(); i++) {
+                positions.put(base.scores().get(i).liveId(), i);
+            }
+            if (positions.size() != target.scores().size()) {
+                throw new ApiException(ErrorCode.CALCULATION_FAILED);
+            }
+        }
+
+        List<ReworkedScore> scores = new ArrayList<>(target.scores().size());
+        for (var score : target.scores()) {
+            CalculatedProfileScore previous = null;
+            int change = score.positionChange();
+            if (base != null) {
+                Integer position = positions.remove(score.liveId());
+                if (position == null) throw new ApiException(ErrorCode.CALCULATION_FAILED);
+                previous = base.scores().get(position);
+                change = position - scores.size();
+            }
+            try {
+                scores.add(toReworkedScore(score, beatmaps, beatmapsets, previous, change));
+            } catch (ParseException e) {
+                throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
+            } catch (AnalyzeException e) {
+                throw new ApiException(ErrorCode.SCORE_PARSE_FAILED, e);
+            }
+        }
+        scores.sort(Comparator.comparingDouble(ReworkedScore::localPp).reversed());
+        return scores;
+    }
+
     private ReworkedScore toReworkedScore(
-            CalculatedProfileScore score, Map<Long, Beatmap> beatmaps, Map<Long, Beatmapset> beatmapsets
+            CalculatedProfileScore score, Map<Long, Beatmap> beatmaps, Map<Long, Beatmapset> beatmapsets,
+            CalculatedProfileScore base, int positionChange
     ) throws ParseException, AnalyzeException {
         final Beatmap beatmap = Optional.ofNullable(beatmaps.get(score.beatmapId()))
                 .orElseGet(() -> CacheService.getBeatmapJsonCache(score.beatmapId())
@@ -854,23 +875,28 @@ public class UserController {
                             return set;
                         }));
 
+        return new ReworkedScore(
+                beatmap, beatmapset, score.liveId(), score.rank(), score.combo(), score.accuracy(),
+                score.missCount(), score.count100(), score.count50(), score.count300(), score.mods(),
+                base == null ? currentStarRating(score) : base.localSr(),
+                base == null ? score.livePp() : base.localPp(), score.localSr(), score.localPp(), score.weight(),
+                score.endedAt(), score.performanceBreakdown(), positionChange
+        );
+    }
+
+    private double currentStarRating(CalculatedProfileScore score) throws ParseException, AnalyzeException {
         final List<Mod> modList = score.mods().stream().map(s -> {
             var mod = new Mod();
             mod.setAcronym(s);
             return mod;
         }).toList();
 
-        final Path beatmapPath = CacheService.getBeatmapPath(beatmap.getId());
+        final Path beatmapPath = CacheService.getBeatmapPath(score.beatmapId());
         final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(beatmapPath);
 
         final BeatmapSpecs specs = BeatmapAnalyzer.calculateProperties(osuBeatmap, modList);
 
-        return new ReworkedScore(
-                beatmap, beatmapset, score.liveId(), score.rank(), score.combo(), score.accuracy(),
-                score.missCount(), score.count100(), score.count50(), score.count300(), score.mods(),
-                specs.difficulty().starRating(), score.livePp(), score.localSr(), score.localPp(), score.weight(),
-                score.endedAt(), score.performanceBreakdown(), score.positionChange()
-        );
+        return specs.difficulty().starRating();
     }
 
     public void getUserEtx(@NotNull Context ctx) {

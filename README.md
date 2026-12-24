@@ -171,21 +171,29 @@ refresh stale rows. A missing match may indicate incomplete catalogue coverage.
 
 ### Scores
 
-| Method | Path                                             | Purpose                                                            | Params / POST Body                                           | Response   |
-|--------|--------------------------------------------------|--------------------------------------------------------------------|--------------------------------------------------------------|------------|
-| GET    | `/scores/lookup`                                 | Resolve score IDs                                                  | See section below                                            | JSON       |
-| GET    | `/scores/random`                                 | Get a random score                                                 | `min_rank`                                                   | JSON       |
-| POST   | `/scores/random/users`                           | Get a random score from given users                                | POST Body `{"uids":[user ids]}`                              | JSON       |
-| GET    | `/scores/{scoreId}`                              | Score card image                                                   | path `scoreId`                                               | PNG        |
-| GET    | `/scores/{scoreId}/recalculate`                  | Compare difficulty and performance for a passed osu!standard score | path `scoreId`, query `version` (configured calculator name) | PNG / JSON |
-| GET    | `/scores/{scoreId}/analysis`                     | Score analysis card image                                          | path `scoreId`                                               | PNG        |
-| GET    | `/scores/{scoreId}/highlight`                    | 20s highlight range of a score                                     | path `scoreId`                                               | JSON       |
-| GET    | `/scores/{scoreId}/misses`                       | List the misses of the score                                       | path `scoreId`                                               | JSON       |
-| GET    | `/scores/{scoreId}/misses/{missIndex}/visualize` | Visualize misses                                                   | path `scoreId` `missIndex`                                   | PNG        |
+| Method | Path                                             | Purpose                                                            | Params / POST Body                                      | Response   |
+|--------|--------------------------------------------------|--------------------------------------------------------------------|---------------------------------------------------------|------------|
+| GET    | `/scores/lookup`                                 | Resolve score IDs                                                  | See section below                                       | JSON       |
+| GET    | `/scores/random`                                 | Get a random score                                                 | `min_rank`                                              | JSON       |
+| POST   | `/scores/random/users`                           | Get a random score from given users                                | POST Body `{"uids":[user ids]}`                         | JSON       |
+| GET    | `/scores/{scoreId}`                              | Score card image                                                   | path `scoreId`                                          | PNG        |
+| GET    | `/pp/calculators`                                | List configured PP calculators                                     | None                                                    | JSON       |
+| GET    | `/scores/{scoreId}/recalculate`                  | Compare difficulty and performance for a passed osu!standard score | path `scoreId`, query `version`, optional `baseVersion` | PNG / JSON |
+| GET    | `/scores/{scoreId}/analysis`                     | Score analysis card image                                          | path `scoreId`                                          | PNG        |
+| GET    | `/scores/{scoreId}/highlight`                    | 20s highlight range of a score                                     | path `scoreId`                                          | JSON       |
+| GET    | `/scores/{scoreId}/misses`                       | List the misses of the score                                       | path `scoreId`                                          | JSON       |
+| GET    | `/scores/{scoreId}/misses/{missIndex}/visualize` | Visualize misses                                                   | path `scoreId` `missIndex`                              | PNG        |
 
-For example, `GET /scores/5201540531/recalculate?version=pp-dev` returns a PNG by default.
-With `Accept: application/json`, `data` contains `score`, `version`, `current` and `reworked`.
-Both versions include `difficulty` and `performance` attributes. The current values come from osuParser.
+Configure each entry in `ppCalculators` with a unique integer `id`, unique `name`, `description`,
+`date` (YYYYMMDD), full 40-character Git `commit`, working directory `path` and launch command `cmd`.
+`GET /pp/calculators` returns the first five fields in `data.result`. SeiraCore selects the highest ID by default.
+Both recalculation endpoints take calculator names. Set `baseVersion` to compare two builds,
+e.g. `?version=pp-20261223&baseVersion=pp-20261114`. The base ID must be strictly smaller.
+Without a base, best scores are compared against live PP.
+
+For example, `GET /scores/5201540531/recalculate?version=pp-20261114` returns a PNG by default.
+With `Accept: application/json`, `data` contains `score`, `ppVersion`, `ppDesc`, `current` and `reworked`.
+Both versions include `difficulty` and `performance` attributes. Without a base, the current values come from osuParser.
 Both calculations use the score's combo and available slider tick and tail statistics.
 
 ### Multiplayer Rooms
@@ -197,16 +205,17 @@ Both calculations use the score's combo and available slider tick and tail stati
 
 ### Users
 
-| Method | Path                                   | Purpose                       | Params / POST Body                                          | Response |
-|--------|----------------------------------------|-------------------------------|-------------------------------------------------------------|----------|
-| POST   | `/users`                               | Get multiple user data        | POST Body `{"ids":[user ids]}`                              | JSON     |
-| GET    | `/users/me`                            | User data                     | Requires `X-Osu-Authorization: Bearer <osuAccessToken>`     | JSON     |
-| GET    | `/users/me/friends`                    | Friends list for user         | Requires `X-Osu-Authorization: Bearer <osuAccessToken>`     | JSON     |
-| POST   | `/users/leaderboards`                  | User PP leaderboard image     | `{"uids":[user ids]}`                                       | PNG      |
-| GET    | `/users/{userId}/scores/bestof`        | Best scores image             | path `userId`, query `n`, `start` + `n`, or `start` + `end` | PNG      |
-| GET    | `/users/{userId}/scores/deranked-best` | Deranked best scores image    | path `userId`, query `n`, `start` + `n`, or `start` + `end` | PNG      |
-| GET    | `/users/{userId}/scores/recent`        | Recent scores image           | path `userId`, query `n`, `start` + `n`, or `start` + `end` | PNG      |
-| GET    | `/users/{userId}/scores/today-best`    | Best scores achieved recently | path `userId`, optional query `days` (default 1)            | PNG      |
+| Method | Path                                        | Purpose                          | Params / POST Body                                          | Response   |
+|--------|---------------------------------------------|----------------------------------|-------------------------------------------------------------|------------|
+| POST   | `/users`                                    | Get multiple user data           | POST Body `{"ids":[user ids]}`                              | JSON       |
+| GET    | `/users/me`                                 | User data                        | Requires `X-Osu-Authorization: Bearer <osuAccessToken>`     | JSON       |
+| GET    | `/users/me/friends`                         | Friends list for user            | Requires `X-Osu-Authorization: Bearer <osuAccessToken>`     | JSON       |
+| POST   | `/users/leaderboards`                       | User PP leaderboard image        | `{"uids":[user ids]}`                                       | PNG        |
+| GET    | `/users/{userId}/scores/bestof/recalculate` | Compare best scores and total PP | path `userId`, query `version`, optional `baseVersion`      | PNG / JSON |
+| GET    | `/users/{userId}/scores/bestof`             | Best scores image                | path `userId`, query `n`, `start` + `n`, or `start` + `end` | PNG        |
+| GET    | `/users/{userId}/scores/deranked-best`      | Deranked best scores image       | path `userId`, query `n`, `start` + `n`, or `start` + `end` | PNG        |
+| GET    | `/users/{userId}/scores/recent`             | Recent scores image              | path `userId`, query `n`, `start` + `n`, or `start` + `end` | PNG        |
+| GET    | `/users/{userId}/scores/today-best`         | Best scores achieved recently    | path `userId`, optional query `days` (default 1)            | PNG        |
 
 The `bestof`, `deranked-best`, and `recent` endpoints accept `n=10` (positions 1 through 10),
 `start=21&end=30` (inclusive positions 21 through 30), or `start=21&n=10`

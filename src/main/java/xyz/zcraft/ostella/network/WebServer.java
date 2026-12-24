@@ -84,6 +84,7 @@ public class WebServer implements Closeable {
                     .get("/scores/{scoreId}", router.scoreController::getScoreById)
                     .delete("/scores/{scoreId}", router.scoreController::removeScoreById)
 //                    .get("/scores/{scoreId}/replay/info", router.scoreController::getReplayInfo)
+                    .get("/pp/calculators", router::listPpCalculators)
                     .get("/scores/{scoreId}/recalculate", router.scoreController::getReworkedScore)
                     .get("/scores/{scoreId}/analysis", router.analyzeController::getScoreAnalysisById)
                     .get("/scores/{scoreId}/highlight", router.analyzeController::getScoreHighlight)

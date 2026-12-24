@@ -39,6 +39,10 @@ public class PpCalculatorService implements AutoCloseable {
         this.osuConfig = osuConfig;
     }
 
+    public int getId() {
+        return config.id();
+    }
+
     private static void stopProcess(Process process) {
         process.descendants().forEach(ProcessHandle::destroyForcibly);
         process.destroyForcibly();

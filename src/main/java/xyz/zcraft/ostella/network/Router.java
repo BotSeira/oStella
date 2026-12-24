@@ -2,7 +2,6 @@ package xyz.zcraft.ostella.network;
 
 import com.google.gson.*;
 import io.javalin.http.Context;
-import lombok.Getter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
@@ -16,6 +15,7 @@ import xyz.zcraft.ostella.db.SetMetaStore;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.controller.*;
 import xyz.zcraft.ostella.service.*;
+import xyz.zcraft.ostella.util.RequestUtil;
 import xyz.zcraft.ostella.util.TokenManager;
 import xyz.zcraft.ostella.util.VersionInfo;
 import xyz.zcraft.osu.model.BeatmapExtended;
@@ -54,7 +54,6 @@ public class Router implements Closeable {
     final UserController userController;
     final AddPpController addPpController;
     final WhatIfController whatIfController;
-    @Getter
     private final HashMap<String, PpCalculatorService> ppCalculatorServices;
 
     public Router(AppConfig conf, TokenManager tokenManager) throws IOException {
@@ -87,11 +86,46 @@ public class Router implements Closeable {
 
         this.ppCalculatorServices = new HashMap<>();
 
+        Set<Integer> ids = new HashSet<>();
         for (PpCalculatorConfig ppCalculator : conf.ppCalculators()) {
+            if (!ids.add(ppCalculator.id()) || ppCalculatorServices.containsKey(ppCalculator.name())) {
+                throw new IllegalArgumentException("Duplicate PP calculator id or name: " + ppCalculator.name());
+            }
             ppCalculatorServices.put(ppCalculator.name(), new PpCalculatorService(ppCalculator, conf.osu()));
         }
 
         LOG.info("Router created");
+    }
+
+    void listPpCalculators(Context ctx) {
+        record Calculator(int id, String name, String description, String date, String commit) {
+        }
+        RequestUtil.putResult(ctx, conf.ppCalculators().stream()
+                .map(p -> new Calculator(p.id(), p.name(), p.description(), p.date(), p.commit())).toList());
+    }
+
+    public Calculators calculators(Context ctx) {
+        var target = calculator(RequestUtil.requireString(ctx, "version"));
+        String baseName = ctx.queryParam("baseVersion");
+        var base = baseName == null ? null : calculator(baseName);
+        if (base != null && base.getId() >= target.getId()) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Base calculator id must be smaller than target id");
+        }
+        return new Calculators(base, target);
+    }
+
+    private PpCalculatorService calculator(String name) {
+        var calculator = ppCalculatorServices.get(name);
+        if (calculator == null) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Calculator '%s' not found".formatted(name));
+        }
+        return calculator;
+    }
+
+    public record Calculators(PpCalculatorService base, PpCalculatorService target) {
+        public String label() {
+            return base == null ? target.getName() : base.getName() + " → " + target.getName();
+        }
     }
 
     public static void ensurePp(Score score) {
