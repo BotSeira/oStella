@@ -315,6 +315,8 @@ public class RenderService implements AutoCloseable {
         ctx.setVariable("diff", spec);
         ctx.setVariable("current", data.current());
         ctx.setVariable("reworked", data.reworked());
+        ctx.setVariable("ppVersion", data.ppVersion());
+        ctx.setVariable("ppDesc", data.ppDesc());
         return takeScreenshot(templateEngine.process("reworked-single-score", ctx));
     }
 

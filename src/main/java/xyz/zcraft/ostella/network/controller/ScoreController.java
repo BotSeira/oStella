@@ -240,7 +240,7 @@ public class ScoreController {
                         LOG.error("Failed to recalculate score {} with {}", score.getId(), calculator.getName(), error);
                         throw new ApiException(ErrorCode.CALCULATION_FAILED);
                     }
-                    return new ScoreComparison(score, calculator.getName(), current,
+                    return new ScoreComparison(score, calculator.getName(), calculator.getDescription(), current,
                             new Attributes(result.difficultyAttributes(), result.performanceAttributes()));
                 })
                 .thenCompose(data -> ImageResponse.respond(context, data, comparison -> {
@@ -250,12 +250,6 @@ public class ScoreController {
                         throw new ApiException(ErrorCode.CALCULATION_FAILED, e);
                     }
                 }, renderer.getRenderExecutor()));
-    }
-
-    public record Attributes(DifficultyAttributes difficulty, PerformanceAttributes performance) {
-    }
-
-    public record ScoreComparison(Score score, String version, Attributes current, Attributes reworked) {
     }
 
     private byte[] renderScore(Score score) {
@@ -852,6 +846,13 @@ public class ScoreController {
         }
 
         putResult(ctx, result);
+    }
+
+    public record Attributes(DifficultyAttributes difficulty, PerformanceAttributes performance) {
+    }
+
+    public record ScoreComparison(Score score, String ppVersion, String ppDesc, Attributes current,
+                                  Attributes reworked) {
     }
 
 //    public void getReplayInfo(@NotNull Context ctx) {

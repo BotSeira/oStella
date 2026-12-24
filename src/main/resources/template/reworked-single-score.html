@@ -422,6 +422,17 @@
         td:nth-child(3) {
             font-weight: bold;
         }
+
+        .warning {
+            font-size: 0.8em;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 0, 0, 0.3);
+            color: #a0a0b8;
+            padding: 2px 100px;
+            margin-bottom: 4px;
+        }
     </style>
 </head>
 <body>
@@ -475,10 +486,6 @@
     </div>
 
     <div class="diff-row">
-        <div class="diff-badge" th:style="'background: ' + ${DiffSpecs.getDiffColor(diff)} + ';'">
-            <span th:style="'color: ' + ${DiffSpecs.getDiffTextColor(diff)}"
-                  th:text="'★' + ${Osu.formatStarRating(diff.difficulty().starRating())}">★6.84</span>
-        </div>
         <div class="diff-name" th:style="'color: ' + ${DiffSpecs.getDiffColorReadable(diff)}"
              th:text="${score.getBeatmap().getVersion()}">Example Difficulty
         </div>
@@ -536,6 +543,12 @@
                 <span class="map-stat-label">BPM</span>
                 <span class="map-stat-value" th:text="${#numbers.formatInteger(diff.bpm(), 1)}">200</span>
             </div>
+        </div>
+    </div>
+
+    <div class="warnings">
+        <div class="warning" th:if="${!isLazerScore}">
+            <div th:text="${ppVersion} + '(' + ${ppDesc} + ')'">PP Version: pp-dev (2026-11-14 - 56a249de)</div>
         </div>
     </div>
 
