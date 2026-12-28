@@ -312,7 +312,9 @@ public class ScoreController {
                                 throw new ApiException(ErrorCode.NO_SCORE_FOUND);
                             }
 
-                            stored.add(ScoreRecord.fromScore(onlineScore));
+                            if (onlineScore != null) {
+                                stored.add(ScoreRecord.fromScore(onlineScore));
+                            }
 
                             final ScoreRecord scoreRecord = stored.stream()
                                     .max(Comparator.comparingDouble(ScoreRecord::pp))
