@@ -32,7 +32,10 @@ import xyz.zcraft.osu.parser.BeatmapPatternAnalyzer;
 import xyz.zcraft.osu.parser.OsuParser;
 import xyz.zcraft.osu.parser.data.MapConditions;
 import xyz.zcraft.osu.parser.data.PerformanceAttributes;
-import xyz.zcraft.osu.parser.data.beatmap.*;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapPatternAnalysis;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
+import xyz.zcraft.osu.parser.data.beatmap.DifficultyAttributes;
+import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
 import xyz.zcraft.osu.parser.exception.ParseException;
 
@@ -101,22 +104,6 @@ public class ScoreController {
         result.addProperty("best_index", entry.getBestIndex());
         result.addProperty("pp_weight", score.getWeight() == null ? 0.0 : score.getWeight().getPercentage());
         return result;
-    }
-
-    private static double getArFactor(double ar) {
-        if (ar >= 8.25) {
-            return 0.0;
-        }
-
-        return 2.5 * (1.0 - Math.exp(-1.3 * (8.25 - ar)));
-    }
-
-    private static double getCsFactor(double cs) {
-        if (cs <= 8.0) {
-            return 0.0;
-        }
-
-        return Math.pow((cs - 8.0) / 4.0, 1.25);
     }
 
     private List<Score> applyFilters(List<Score> scores, List<ScoreFilter> filters) {
@@ -692,7 +679,7 @@ public class ScoreController {
         for (ScoreEntry current : candidates) {
             try {
                 baseWeights.put(current, getWeight(current));
-            } catch (ParseException e) {
+            } catch (AnalyzeException | ParseException e) {
                 LOG.warn("Failed to parse beatmap with id {}", current.getScore().getBeatmapId(), e);
             }
         }
@@ -753,23 +740,25 @@ public class ScoreController {
         return finalWeights;
     }
 
-    private double getWeight(ScoreEntry entry) throws ParseException {
-        final Long beatmapId = entry.getScore().getBeatmapId();
-        final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(beatmapId));
-        final BeatmapAttributes difficultyAttribute = BeatmapAnalyzer.calculateDifficulty(osuBeatmap, entry.getScore().getMods());
-        final BeatmapPatternAnalysis patternAnalysis = BeatmapPatternAnalyzer.analyze(osuBeatmap, difficultyAttribute);
+    private double getWeight(ScoreEntry entry) throws ParseException, AnalyzeException {
+        Long beatmapId = entry.getScore().getBeatmapId();
+
+        var osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(beatmapId));
+        var beatmapAttr = BeatmapAnalyzer.calculateDifficulty(osuBeatmap, entry.getScore().getMods());
+        var difficultyAttr = OsuParser.getBeatmapDiffAttr(osuBeatmap, entry.getScore().getMods());
+        var patternAnalysis = BeatmapPatternAnalyzer.analyze(osuBeatmap, beatmapAttr);
 
         double patternWeight = 0;
 
-        for (BeatmapPatternAnalysis.PatternScore type : patternAnalysis.types()) {
+        for (var type : patternAnalysis.types()) {
             patternWeight += (PATTERN_WEIGHTS.getOrDefault(type.type(), 10) * type.percentage());
         }
 
-        final double modWeightFactor = getModWeightFactor(entry);
-        final double attributeFactor = getAttributeFactor(difficultyAttribute);
-        final double bestIndexFactor = getBestIndexFactor(entry);
+        double modWeightFactor = getModWeightFactor(entry);
+        double attributeFactor = getAttributeFactor(difficultyAttr);
+        double bestIndexFactor = getBestIndexFactor(entry);
 
-        final double factor = 1 + bestIndexFactor + modWeightFactor + attributeFactor;
+        double factor = 1 + bestIndexFactor + modWeightFactor + attributeFactor;
 
         return (patternWeight * Math.max(0.1, factor));
     }
@@ -803,14 +792,13 @@ public class ScoreController {
         return factor;
     }
 
-    private double getAttributeFactor(BeatmapAttributes difficultyAttribute) {
+    private double getAttributeFactor(DifficultyAttributes diff) {
         double attributeFactor = 0.0;
 
-        // Precision...
-        attributeFactor += getCsFactor(difficultyAttribute.cs());
-
-        // Reading!
-        attributeFactor += getArFactor(difficultyAttribute.ar());
+        attributeFactor +=
+                diff.aimDifficulty() * 0.5
+                        + diff.speedDifficulty() * 1
+                        + diff.readingDifficulty() * 2.5;
 
         return attributeFactor;
     }
