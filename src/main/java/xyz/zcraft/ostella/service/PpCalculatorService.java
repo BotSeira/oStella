@@ -39,13 +39,20 @@ public class PpCalculatorService implements AutoCloseable {
         this.osuConfig = osuConfig;
     }
 
-    public int getId() {
-        return config.id();
-    }
-
     private static void stopProcess(Process process) {
         process.descendants().forEach(ProcessHandle::destroyForcibly);
         process.destroyForcibly();
+    }
+
+    // The CLI uses percentages for scores, but performance breakdowns use PP.
+    private static void normalizeAccuracy(JsonObject score, String key) {
+        if (score.has(key) && !score.get(key).isJsonNull()) {
+            score.addProperty(key, score.get(key).getAsBigDecimal().movePointLeft(2));
+        }
+    }
+
+    public int getId() {
+        return config.id();
     }
 
     public CompletableFuture<ProfileCalculation> enqueueProfileCalculation(long uid) {
@@ -106,7 +113,7 @@ public class PpCalculatorService implements AutoCloseable {
         }
 
         if (!outputRaw.contains("{")) {
-            throw new RuntimeException("Error running calculation");
+            throw new RuntimeException("Unexpected output: " + outputRaw.substring(0, Math.min(outputRaw.length(), 100)));
         }
 
         var output = outputRaw.substring(outputRaw.indexOf("{"));
@@ -122,13 +129,6 @@ public class PpCalculatorService implements AutoCloseable {
         LOG.info("Calculation completed for user {} with {} scores", uid, profileCalculation.scores().size());
 
         return profileCalculation;
-    }
-
-    // The CLI uses percentages for scores, but performance breakdowns use PP.
-    private static void normalizeAccuracy(JsonObject score, String key) {
-        if (score.has(key) && !score.get(key).isJsonNull()) {
-            score.addProperty(key, score.get(key).getAsBigDecimal().movePointLeft(2));
-        }
     }
 
     public CalculatedSingleScore calculateSingleScore(
@@ -184,7 +184,7 @@ public class PpCalculatorService implements AutoCloseable {
         }
 
         if (!outputRaw.contains("{")) {
-            throw new RuntimeException("Error running calculation");
+            throw new RuntimeException("Unexpected output: " + outputRaw.substring(0, Math.min(outputRaw.length(), 100)));
         }
 
         var output = outputRaw.substring(outputRaw.indexOf("{"));
