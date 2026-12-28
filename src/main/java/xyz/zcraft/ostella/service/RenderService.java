@@ -31,6 +31,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -41,6 +42,11 @@ public class RenderService implements AutoCloseable {
     private static final Logger LOG = LogManager.getLogger(RenderService.class);
     private static final Path LOCAL_TEMPLATES_PATH = Path.of("templates");
     private static final Path LOCAL_ASSETS_PATH = LOCAL_TEMPLATES_PATH.resolve("assets");
+    private static final Map<String, String> BUNDLED_DEPENDENCIES = Map.of(
+            "/vendor/echarts/echarts.min.js", "echarts.js",
+            "/vendor/chartjs/chart.js", "chart.js"
+    );
+    private static final Map<String, byte[]> BUNDLED = loadBundled();
     @Getter
     private final ExecutorService renderExecutor;
     @Getter
@@ -88,6 +94,23 @@ public class RenderService implements AutoCloseable {
         }
     }
 
+    private static Map<String, byte[]> loadBundled() {
+        final Map<String, byte[]> deps = new HashMap<>();
+
+        BUNDLED_DEPENDENCIES.forEach((res, name) -> {
+            try (var stream = RenderService.class.getResourceAsStream(res)) {
+                if (stream == null) throw new IllegalStateException("Missing bundled " + name);
+                final byte[] bytes = stream.readAllBytes();
+                deps.put(name, bytes);
+                LOG.info("Loaded bundled {} ({} bytes)", name, bytes.length);
+            } catch (IOException e) {
+                throw new IllegalStateException("Cannot load bundled dependency " + res, e);
+            }
+        });
+
+        return deps;
+    }
+
     private static void setupRoutes(BrowserContext context) {
         context.route("http://ostella-cache/**", route -> {
             String url = route.request().url();
@@ -106,6 +129,14 @@ public class RenderService implements AutoCloseable {
 
             route.fulfill(new Route.FulfillOptions().setPath(imagePath));
         });
+
+        BUNDLED.forEach((s, bytes) -> context.route(
+                "http://ostella-assets/" + s,
+                route -> {
+                    LOG.info("Loading asset {} ({} bytes)", s, bytes.length);
+                    route.fulfill(new Route.FulfillOptions().setContentType("application/javascript").setBodyBytes(bytes));
+                }
+        ));
     }
 
     private byte[] takeScreenshot(String html) {
