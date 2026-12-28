@@ -25,7 +25,10 @@ import xyz.zcraft.osu.model.Beatmapset;
 
 import java.io.IOException;
 import java.net.URI;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
@@ -41,7 +44,7 @@ public class BeatmapsetController implements AutoCloseable {
     public final Router router;
     public final AtomicBoolean doCacheMeta = new AtomicBoolean(true);
 
-    private final ArrayDeque<String> queryQueue = new ArrayDeque<>();
+    private final ConcurrentLinkedDeque<String> queryQueue = new ConcurrentLinkedDeque<>();
     private final ScheduledExecutorService scheduler;
 
     public BeatmapsetController(Router router) {
@@ -57,11 +60,14 @@ public class BeatmapsetController implements AutoCloseable {
         });
 
         scheduler.scheduleWithFixedDelay(() -> executor.tryBackground(doCacheMeta::get, () -> {
-            if (queryQueue.isEmpty()) {
+            final String q = queryQueue.pollFirst();
+            if (q == null) {
                 return;
             }
-            final String q = queryQueue.removeFirst();
-            SetMetaStore.upsertBeatmapset(OsuApi.searchBeatmapset(tokenManager.getTokenData(), q));
+            var found = OsuApi.searchBeatmapset(tokenManager.getTokenData(), q);
+            if (found != null) {
+                SetMetaStore.upsertBeatmapset(found);
+            }
         }), 0, 2, TimeUnit.SECONDS);
 
     }
@@ -124,7 +130,7 @@ public class BeatmapsetController implements AutoCloseable {
         final Beatmap e = new Beatmap();
         e.setBeatmapsetId(beatmap.getBeatmapsetId());
         e.setDifficultyRating(beatmap.getDifficultyRating());
-        e.setId(beatmap.getBeatmapsetId());
+        e.setId(beatmap.getId());
         e.setMode(beatmap.getMode());
         e.setStatus(beatmap.getStatus());
         e.setTopUserTagIds(beatmap.getTopUserTagIds());

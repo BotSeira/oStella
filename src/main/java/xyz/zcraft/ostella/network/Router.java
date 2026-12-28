@@ -279,7 +279,7 @@ public class Router implements Closeable {
                 ));
             }
 
-            if (score.getBeatmapset() == null || override) {
+            if ((score.getBeatmapset() == null || override) && score.getBeatmap() != null) {
                 score.setBeatmapset(CacheService.getBeatmapsetJsonCache(score.getBeatmap().getBeatmapsetId()).orElseGet(
                         () -> {
                             var beatmapset = executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), score.getBeatmap().getBeatmapsetId())).join();
@@ -364,7 +364,9 @@ public class Router implements Closeable {
             final String key = entry.getKey();
             final JsonElement value = entry.getValue();
             final Object obj;
-            if (value.isJsonArray()) {
+            if (value == null || value.isJsonNull()) {
+                obj = null;
+            } else if (value.isJsonArray()) {
                 obj = value.getAsJsonArray();
             } else if (value.isJsonObject()) {
                 obj = value.getAsJsonObject();
@@ -408,14 +410,16 @@ public class Router implements Closeable {
                         })
         );
 
-        score.setBeatmapset(
-                CacheService.getBeatmapsetJsonCache(score.getBeatmap().getBeatmapsetId())
-                        .orElseGet(() -> {
-                            final Beatmapset beatmapset = OsuApi.getBeatmapset(tokenManager.getTokenData(), score.getBeatmap().getBeatmapsetId());
-                            CacheService.tryCache(beatmapset);
-                            return beatmapset;
-                        })
-        );
+        if (score.getBeatmap() != null) {
+            score.setBeatmapset(
+                    CacheService.getBeatmapsetJsonCache(score.getBeatmap().getBeatmapsetId())
+                            .orElseGet(() -> {
+                                final Beatmapset beatmapset = OsuApi.getBeatmapset(tokenManager.getTokenData(), score.getBeatmap().getBeatmapsetId());
+                                CacheService.tryCache(beatmapset);
+                                return beatmapset;
+                            })
+            );
+        }
 
         return score;
     }

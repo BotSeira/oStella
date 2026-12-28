@@ -638,6 +638,9 @@ public final class ReplayService implements Closeable {
 
     private List<RendererWorker> rotatedWorkers() {
         int size = workers.size();
+        if (size == 0) {
+            return List.of();
+        }
         int start = Math.floorMod(workerCursor.getAndIncrement(), size);
         List<RendererWorker> rotated = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {

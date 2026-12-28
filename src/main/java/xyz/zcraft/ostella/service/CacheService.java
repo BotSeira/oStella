@@ -134,8 +134,21 @@ public class CacheService {
     }
 
     private static void cacheBeatmapFile(long id, Path beatmapPath) throws IOException {
-        Files.deleteIfExists(beatmapPath);
-        Files.write(beatmapPath, executor.enqueueAsync(() -> OsuApi.getBeatmapBytes(id)).join());
+        byte[] bytes = executor.enqueueAsync(() -> OsuApi.getBeatmapBytes(id)).join();
+        if (bytes == null || bytes.length == 0) {
+            throw new IOException("Empty beatmap bytes for " + id);
+        }
+        Path temp = Files.createTempFile(beatmapPath.getParent(), id + "-", ".osu.tmp");
+        try {
+            Files.write(temp, bytes);
+            try {
+                Files.move(temp, beatmapPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, beatmapPath, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 
     @NotNull
@@ -178,7 +191,7 @@ public class CacheService {
         if (imageBytes == null) {
             return false;
         }
-        if (Files.exists(REPLAY_CACHE.resolve(fileName))) {
+        if (Files.exists(IMAGE_CACHE.resolve(fileName))) {
             Files.deleteIfExists(IMAGE_CACHE.resolve(fileName));
         }
         Files.write(IMAGE_CACHE.resolve(fileName), imageBytes);

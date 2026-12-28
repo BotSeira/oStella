@@ -377,10 +377,12 @@ public final class ScoreFilter {
                 });
             }
 
-            values.add(beatmap.getVersion());
+            if (beatmap != null) {
+                values.add(beatmap.getVersion());
 
-            if (beatmap.getOwners() != null) {
-                values.addAll(beatmap.getOwners().stream().map(BeatmapExtended.Owner::getUsername).toList());
+                if (beatmap.getOwners() != null) {
+                    values.addAll(beatmap.getOwners().stream().map(BeatmapExtended.Owner::getUsername).toList());
+                }
             }
         }
         return values;
@@ -419,28 +421,42 @@ public final class ScoreFilter {
 
         if (field == Field.LENGTH || field == Field.STAR || field == Field.TYPE || field == Field.UR) {
             try {
-                final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(beatmap.getId()));
-                if (field == Field.UR) {
-                    if (replayPresent(score)) {
-                        final OsuReplay osuReplay = ReplayParser.parseReplay(replayProvider.apply(score.getId()));
-                        analyze = ReplayAnalyzer.analyze(osuBeatmap, osuReplay);
-                        ur = analyze.unstableRate();
-                    } else {
+                if (beatmap == null || beatmap.getId() == null) {
+                    if (field == Field.UR) {
                         ur = UrEstimator.estimateUr(score);
                         estimatedUr = true;
                         if (counter != null) {
                             counter.getNoReplay().getAndIncrement();
                         }
+                    } else if (counter != null) {
+                        counter.getError().getAndIncrement();
                     }
-                } else if (field == Field.TYPE) {
-                    beatmapAnalysis = BeatmapPatternAnalyzer.analyze(osuBeatmap, BeatmapAnalyzer.calculateDifficulty(score));
                 } else {
-                    diffSpec = BeatmapAnalyzer.calculateProperties(osuBeatmap, score.getMods());
+                    final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(beatmap.getId()));
+                    if (field == Field.UR) {
+                        if (replayPresent(score)) {
+                            final OsuReplay osuReplay = ReplayParser.parseReplay(replayProvider.apply(score.getId()));
+                            analyze = ReplayAnalyzer.analyze(osuBeatmap, osuReplay);
+                            ur = analyze.unstableRate();
+                        } else {
+                            ur = UrEstimator.estimateUr(score);
+                            estimatedUr = true;
+                            if (counter != null) {
+                                counter.getNoReplay().getAndIncrement();
+                            }
+                        }
+                    } else if (field == Field.TYPE) {
+                        beatmapAnalysis = BeatmapPatternAnalyzer.analyze(osuBeatmap, BeatmapAnalyzer.calculateDifficulty(score));
+                    } else {
+                        diffSpec = BeatmapAnalyzer.calculateProperties(osuBeatmap, score.getMods());
+                    }
                 }
             } catch (Exception e) {
                 LOG.error("Failed to get necessary files for score filter", e);
-                ur = UrEstimator.estimateUr(score);
-                estimatedUr = true;
+                if (field == Field.UR) {
+                    ur = UrEstimator.estimateUr(score);
+                    estimatedUr = true;
+                }
                 if (counter != null) {
                     counter.getError().getAndIncrement();
                 }
@@ -471,7 +487,7 @@ public final class ScoreFilter {
                     && compare(beatmap.getBpm() * ModSettings.clockRate(score.getMods()));
             case MISS -> score.getStatistics() != null && compare(score.getStatistics().getOrDefault("miss", 0L));
             case SCORE -> score.getTotalScore() != null && compare(score.getTotalScore());
-            case UR -> compare(ur);
+            case UR -> ur != null && compare(ur);
             case RANK -> compareRank(score.getRank());
             case ANY -> compareText(allMetadataText(score, beatmap, beatmapset));
             case TITLE -> beatmapset != null

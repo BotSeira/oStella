@@ -13,12 +13,10 @@ import xyz.zcraft.ostella.data.ProfileCalculation;
 import xyz.zcraft.osu.model.Mod;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.*;
 
 public class PpCalculatorService implements AutoCloseable {
     private static final Gson GSON = new Gson();
@@ -59,7 +57,10 @@ public class PpCalculatorService implements AutoCloseable {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 return calculateProfile(uid);
-            } catch (IOException | InterruptedException e) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(e);
+            } catch (IOException e) {
                 throw new RuntimeException(e);
             }
         }, executor);
@@ -72,7 +73,10 @@ public class PpCalculatorService implements AutoCloseable {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 return calculateSingleScore(beatmap, mods, combo, goods, mehs, misses, accuracy, largeTickMisses, sliderTailMisses);
-            } catch (IOException | InterruptedException e) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(e);
+            } catch (IOException e) {
                 throw new RuntimeException(e);
             }
         }, executor);
@@ -81,7 +85,7 @@ public class PpCalculatorService implements AutoCloseable {
     public ProfileCalculation calculateProfile(long uid) throws IOException, InterruptedException {
         LOG.info("Starting PP recalculation for user {} on version {}", uid, name);
 
-        var command = new ArrayList<>(Arrays.stream(config.cmd().split(" ")).toList());
+        var command = new ArrayList<>(Arrays.stream(config.cmd().trim().split("\\s+")).filter(s -> !s.isEmpty()).toList());
 
         command.addAll(List.of(
                 "profile", String.valueOf(uid),
@@ -103,8 +107,15 @@ public class PpCalculatorService implements AutoCloseable {
 
         final String outputRaw;
         try (var is = process.getInputStream()) {
-            outputRaw = new String(is.readAllBytes());
-            process.waitFor();
+            outputRaw = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+            if (!process.waitFor(5, TimeUnit.MINUTES)) {
+                stopProcess(process);
+                throw new IOException("PP calculator timed out");
+            }
+            if (process.exitValue() != 0) {
+                throw new IOException("PP calculator exited with code " + process.exitValue() + ": "
+                        + outputRaw.substring(0, Math.min(outputRaw.length(), 200)));
+            }
         } finally {
             synchronized (this) {
                 if (process.isAlive()) stopProcess(process);
@@ -137,7 +148,7 @@ public class PpCalculatorService implements AutoCloseable {
     ) throws IOException, InterruptedException {
         LOG.info("Starting PP recalculation for score on beatmap {} on version {}", beatmap.getFileName().toString(), name);
 
-        var command = new ArrayList<>(Arrays.stream(config.cmd().split(" ")).toList());
+        var command = new ArrayList<>(Arrays.stream(config.cmd().trim().split("\\s+")).filter(s -> !s.isEmpty()).toList());
 
         command.addAll(List.of(
                 "simulate", "osu", beatmap.toAbsolutePath().toString(),
@@ -174,8 +185,15 @@ public class PpCalculatorService implements AutoCloseable {
 
         final String outputRaw;
         try (var is = process.getInputStream()) {
-            outputRaw = new String(is.readAllBytes());
-            process.waitFor();
+            outputRaw = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+            if (!process.waitFor(5, TimeUnit.MINUTES)) {
+                stopProcess(process);
+                throw new IOException("PP calculator timed out");
+            }
+            if (process.exitValue() != 0) {
+                throw new IOException("PP calculator exited with code " + process.exitValue() + ": "
+                        + outputRaw.substring(0, Math.min(outputRaw.length(), 200)));
+            }
         } finally {
             synchronized (this) {
                 if (process.isAlive()) stopProcess(process);

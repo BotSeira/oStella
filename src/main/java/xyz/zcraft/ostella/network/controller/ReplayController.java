@@ -240,7 +240,11 @@ public class ReplayController {
                         if (id.startsWith("u")) {
                             return id.substring(1);
                         } else if (id.startsWith("@")) {
-                            return String.valueOf(executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), id.substring(1))).join().getId());
+                            var user = executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), id.substring(1))).join();
+                            if (user == null) {
+                                throw new ApiException(ErrorCode.NO_USER_FOUND, "User not found: " + id.substring(1));
+                            }
+                            return String.valueOf(user.getId());
                         }
                         return id;
                     })
@@ -448,6 +452,9 @@ public class ReplayController {
                                 .map(CompletableFuture::join)
                                 .filter(Objects::nonNull)
                                 .collect(Collectors.toCollection(LinkedList::new));
+                        if (replays.isEmpty()) {
+                            throw new ApiException(ErrorCode.REPLAY_UNAVAILABLE, "No replays available for showcase!");
+                        }
 
                         final Path beatmapset;
                         try {
@@ -526,14 +533,16 @@ public class ReplayController {
             final byte[] bytes = ctx.bodyAsBytes();
             final OsuReplay osuReplay = ReplayParser.parseReplay(bytes);
 
-            Optional.of(osuReplay)
-                    .map(OsuReplay::replayInfo)
-                    .map(ReplayInfo::userId)
-                    .ifPresent(u -> {
-                        if (!u.equals(user)) {
-                            throw new ApiException(ErrorCode.NOT_SCORE_OWNER, "Score does not belong to the user");
-                        }
-                    });
+            if (user != null) {
+                Optional.of(osuReplay)
+                        .map(OsuReplay::replayInfo)
+                        .map(ReplayInfo::userId)
+                        .ifPresent(u -> {
+                            if (!u.equals(user)) {
+                                throw new ApiException(ErrorCode.NOT_SCORE_OWNER, "Score does not belong to the user");
+                            }
+                        });
+            }
 
             ctx.future(() -> executor.enqueueAsync(() -> storeUploadedReplay(osuReplay, bytes, user))
                     .thenAccept(uploaded -> {
@@ -567,7 +576,7 @@ public class ReplayController {
         }
 
         if (onlineScore != null) {
-            if (!Objects.equals(onlineScore.getUserId(), user)) {
+            if (user != null && !Objects.equals(onlineScore.getUserId(), user)) {
                 throw new ApiException(ErrorCode.NOT_SCORE_OWNER, "Score does not belong to the user");
             }
             try {
@@ -593,7 +602,7 @@ public class ReplayController {
             }
             return GSON.fromJson(body.get("qqUpload"), ReplayService.QqUploadRequest.class);
         } catch (RuntimeException e) {
-            throw new IllegalArgumentException("Invalid qqUpload request", e);
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid qqUpload request", e);
         }
     }
 

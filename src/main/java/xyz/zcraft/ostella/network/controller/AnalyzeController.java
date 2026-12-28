@@ -136,7 +136,7 @@ public class AnalyzeController {
         int eventIndex = 0;
         PerformanceState state = new PerformanceState();
 
-        try (var rosuBeatmap = new RosuFFI.Beatmap(beatmap.toBeatmapString().getBytes());
+        try (var rosuBeatmap = new RosuFFI.Beatmap(beatmap.toBeatmapString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
              var rosuMods = OsuParser.toRosuMods(mods);
              var performance = new RosuFFI.Performance()) {
 
@@ -363,10 +363,17 @@ public class AnalyzeController {
                 .map(wd -> calculatePerform(ra, wd))
                 .toList();
 
+        if (performs.isEmpty()) {
+            throw new AnalyzeException("No valid highlight windows found");
+        }
+
         double maxWdScore = performs.stream()
                 .mapToDouble(WdPerform::wdScore)
                 .max()
                 .orElse(0);
+        if (maxWdScore <= 0) {
+            return performs.getFirst();
+        }
 
         WeightedRandom<WdPerform> wdPerforms = new WeightedRandom<>();
 
@@ -374,7 +381,7 @@ public class AnalyzeController {
                 .filter(e -> e.wdScore() > maxWdScore * 0.75)
                 .forEach(e -> wdPerforms.add(e, Math.pow(e.wdScore(), 2)));
 
-        return wdPerforms.next();
+        return wdPerforms.isEmpty() ? performs.getFirst() : wdPerforms.next();
     }
 
     private static WdPerform calculatePerform(ReplayAnalyze ra, WindowDifficulty wd) {
@@ -567,7 +574,11 @@ public class AnalyzeController {
 
     private @NonNull ReplayAnalyze getReplayAnalyze(@NonNull Context context, Score score) {
         if (score == null) throw new ApiException(ErrorCode.NO_SCORE_FOUND);
+        if (score.getBeatmap() == null) {
+            router.enrichScoreFields(List.of(score), false);
+        }
         final BeatmapExtended beatmap = score.getBeatmap();
+        if (beatmap == null) throw new ApiException(ErrorCode.NO_BEATMAP_FOUND);
 
         context.header("X-Beatmap-Id", String.valueOf(beatmap.getId()))
                 .header("X-Score-Id", ScoreId.format(score));

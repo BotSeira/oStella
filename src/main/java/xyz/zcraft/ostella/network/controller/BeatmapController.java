@@ -76,7 +76,7 @@ public class BeatmapController {
 
     private void lookupBeatmapOfSetAsync(@NotNull Context context) {
         final long ms = requireLong(context, "ms");
-        final int i = requireInt(context, "i");
+        final int i = requirePositiveInt(context, "i");
 
         context.future(() -> executor
                 .enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), ms))
@@ -87,6 +87,8 @@ public class BeatmapController {
                     tryCache(beatmapset);
 
                     final List<BeatmapExtended> beatmaps = beatmapset.getBeatmaps();
+                    if (beatmaps == null || i > beatmaps.size())
+                        throw new ApiException(ErrorCode.NO_BEATMAP_FOUND, "Beatmap index out of range");
                     beatmaps.sort(Comparator.comparingDouble(BeatmapExtended::getDifficultyRating));
                     BeatmapExtended beatmapExtended = beatmaps.get(i - 1);
                     beatmapExtended = BeatmapData.withBeatmapset(beatmapExtended, beatmapset);
@@ -145,7 +147,7 @@ public class BeatmapController {
 
         context.future(() -> executor.enqueueAsync(() -> OsuApi.getUserScores(tokenManager.getTokenData(), u, type, i))
                 .thenCompose(scores -> {
-                    if (scores == null || scores.isEmpty())
+                    if (scores == null || scores.size() < i)
                         throw new ApiException(ErrorCode.NO_SCORE_FOUND, "No scores found");
 
                     final Score score = scores.get(i - 1);

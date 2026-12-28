@@ -49,8 +49,8 @@ public class LeaderboardController {
         final long m = requirePathLong(context, "beatmapId");
         final LeaderboardRequest leaderboardRequest = GSON.fromJson(context.body(), LeaderboardRequest.class);
 
-        if (leaderboardRequest.uids() == null || leaderboardRequest.uids().isEmpty()) {
-            throw new IllegalArgumentException("No user provided");
+        if (leaderboardRequest == null || leaderboardRequest.uids() == null || leaderboardRequest.uids().isEmpty()) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "No user provided");
         }
 
         final boolean doUpdate = optionalBoolean(context, "update", false);
@@ -60,7 +60,7 @@ public class LeaderboardController {
         if (doUpdate) {
             context.future(() -> getPlacementsAsync(leaderboardRequest.uids(), m)
                     .thenApply(p -> {
-                        p.sort((a, b) -> Double.compare(b.getPp(), a.getPp()));
+                        p.sort(Comparator.comparing(Score::getPp, Comparator.nullsLast(Comparator.reverseOrder())));
                         return p;
                     })
                     .thenCompose(scores ->
@@ -87,20 +87,36 @@ public class LeaderboardController {
 
                         final Map<Long, Score> userScores = new HashMap<>();
                         scoresRaw.forEach(score -> {
-                            if (userScores.get(score.getUserId()) == null
-                                    || userScores.get(score.getUserId()).getPp() < score.getPp()) {
+                            Score existing = userScores.get(score.getUserId());
+                            double existingPp = existing == null || existing.getPp() == null ? Double.NEGATIVE_INFINITY : existing.getPp();
+                            double scorePp = score.getPp() == null ? Double.NEGATIVE_INFINITY : score.getPp();
+                            if (existing == null || existingPp < scorePp) {
                                 userScores.put(score.getUserId(), score);
                             }
                         });
 
                         final List<Score> scores = userScores.values().stream().toList();
+                        if (scores.isEmpty()) {
+                            return CompletableFuture.completedFuture(new MapLeaderboardData(beatmap, List.of()));
+                        }
 
-                        return executor.enqueueAsync(() -> OsuApi.getUsers(tokenManager.getTokenData(), scores.stream().map(Score::getUserId).toList()))
-                                .thenApply(users -> users.stream().collect(Collectors.toMap(User::getId, user -> user)))
+                        List<Long> userIds = scores.stream().map(Score::getUserId).filter(Objects::nonNull).distinct().toList();
+                        List<CompletableFuture<List<User>>> userFutures = new ArrayList<>();
+                        for (int i = 0; i < userIds.size(); i += 50) {
+                            List<Long> sub = userIds.subList(i, Math.min(i + 50, userIds.size()));
+                            userFutures.add(executor.enqueueAsync(() -> OsuApi.getUsers(tokenManager.getTokenData(), sub)));
+                        }
+
+                        return CompletableFuture.allOf(userFutures.toArray(new CompletableFuture[0]))
+                                .thenApply(_ -> userFutures.stream()
+                                        .map(CompletableFuture::join)
+                                        .filter(Objects::nonNull)
+                                        .flatMap(List::stream)
+                                        .collect(Collectors.toMap(User::getId, user -> user, (a, b) -> a)))
                                 .thenApply(usersMap -> scores
                                         .stream()
                                         .peek(s -> s.setUser(usersMap.get(s.getUserId())))
-                                        .sorted(Comparator.comparing(Score::getPp).reversed())
+                                        .sorted(Comparator.comparing(Score::getPp, Comparator.nullsLast(Comparator.reverseOrder())))
                                         .toList())
                                 .thenApply(scoresSorted -> new MapLeaderboardData(beatmap, scoresSorted));
                     })
@@ -138,6 +154,9 @@ public class LeaderboardController {
 
     public void getLeaderboard(@NotNull Context context) {
         final LeaderboardRequest leaderboardRequest = GSON.fromJson(context.body(), LeaderboardRequest.class);
+        if (leaderboardRequest == null || leaderboardRequest.uids() == null || leaderboardRequest.uids().isEmpty()) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "No user provided");
+        }
         final List<Long> ids = leaderboardRequest.uids();
 
         List<CompletableFuture<List<User>>> futures = new ArrayList<>();

@@ -80,7 +80,7 @@ public class Scores {
     }
 
     public static boolean isStable(Score score) {
-        return score != null && score.getBuildId() != null;
+        return score != null && score.getBuildId() == null;
     }
 
     public static RankStatus getRankStatus(Score score) {
@@ -139,51 +139,51 @@ public class Scores {
     }
 
     public static long getGreatCount(Score score) {
-        return score.getStatistics().getOrDefault("great", 0L);
+        return score == null || score.getStatistics() == null ? 0L : score.getStatistics().getOrDefault("great", 0L);
     }
 
     public static long getOkCount(Score score) {
-        return score.getStatistics().getOrDefault("ok", 0L);
+        return score == null || score.getStatistics() == null ? 0L : score.getStatistics().getOrDefault("ok", 0L);
     }
 
     public static long getMehCount(Score score) {
-        return score.getStatistics().getOrDefault("meh", 0L);
+        return score == null || score.getStatistics() == null ? 0L : score.getStatistics().getOrDefault("meh", 0L);
     }
 
     public static long getMissCount(Score score) {
-        return score.getStatistics().getOrDefault("miss", 0L);
+        return score == null || score.getStatistics() == null ? 0L : score.getStatistics().getOrDefault("miss", 0L);
     }
 
     public static long getSpinnerBonus(Score score) {
-        return score.getStatistics().getOrDefault("large_bonus", 0L);
+        return score == null || score.getStatistics() == null ? 0L : score.getStatistics().getOrDefault("large_bonus", 0L);
     }
 
     public static long getSpinnerSpin(Score score) {
-        return score.getStatistics().getOrDefault("small_bonus", 0L);
+        return score == null || score.getStatistics() == null ? 0L : score.getStatistics().getOrDefault("small_bonus", 0L);
     }
 
     public static long getSliderTick(Score score) {
-        return score.getStatistics().getOrDefault("large_tick_hit", 0L);
+        return score == null || score.getStatistics() == null ? 0L : score.getStatistics().getOrDefault("large_tick_hit", 0L);
     }
 
     public static long getSliderEnd(Score score) {
-        return score.getStatistics().getOrDefault("slider_tail_hit", 0L);
+        return score == null || score.getStatistics() == null ? 0L : score.getStatistics().getOrDefault("slider_tail_hit", 0L);
     }
 
     public static long getSpinnerBonusMax(Score score) {
-        return score.getMaximumStatistics().getOrDefault("large_bonus", 0L);
+        return score == null || score.getMaximumStatistics() == null ? 0L : score.getMaximumStatistics().getOrDefault("large_bonus", 0L);
     }
 
     public static long getSpinnerSpinMax(Score score) {
-        return score.getMaximumStatistics().getOrDefault("small_bonus", 0L);
+        return score == null || score.getMaximumStatistics() == null ? 0L : score.getMaximumStatistics().getOrDefault("small_bonus", 0L);
     }
 
     public static long getSliderTickMax(Score score) {
-        return score.getMaximumStatistics().getOrDefault("large_tick_hit", 0L);
+        return score == null || score.getMaximumStatistics() == null ? 0L : score.getMaximumStatistics().getOrDefault("large_tick_hit", 0L);
     }
 
     public static long getSliderEndMax(Score score) {
-        return score.getMaximumStatistics().getOrDefault("slider_tail_hit", 0L);
+        return score == null || score.getMaximumStatistics() == null ? 0L : score.getMaximumStatistics().getOrDefault("slider_tail_hit", 0L);
     }
 
     public static boolean replayPresent(Score score) {

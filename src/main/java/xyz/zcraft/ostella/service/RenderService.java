@@ -123,11 +123,20 @@ public class RenderService implements AutoCloseable {
 
         context.route("http://local-asset/**", route -> {
             String url = route.request().url();
-            String filename = url.substring("http://local-asset/".length());
-
-            Path imagePath = LOCAL_ASSETS_PATH.resolve(filename);
-
-            route.fulfill(new Route.FulfillOptions().setPath(imagePath));
+            try {
+                java.net.URI uri = java.net.URI.create(url);
+                String rawPath = uri.getPath();
+                String filename = rawPath == null ? "" : (rawPath.startsWith("/") ? rawPath.substring(1) : rawPath);
+                Path base = LOCAL_ASSETS_PATH.toAbsolutePath().normalize();
+                Path imagePath = base.resolve(filename).normalize();
+                if (!imagePath.startsWith(base) || !Files.isRegularFile(imagePath)) {
+                    route.abort();
+                    return;
+                }
+                route.fulfill(new Route.FulfillOptions().setPath(imagePath));
+            } catch (Exception e) {
+                route.abort();
+            }
         });
 
         BUNDLED.forEach((s, bytes) -> context.route(
@@ -406,12 +415,17 @@ public class RenderService implements AutoCloseable {
     }
 
     public byte[] renderCustomTemplate(String template, Map<String, Object> variables) {
+        Path base = LOCAL_TEMPLATES_PATH.toAbsolutePath().normalize();
+        Path resolved = base.resolve(template + ".html").normalize();
+        if (!resolved.startsWith(base)) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid template path");
+        }
         Context ctx = createContext();
         variables.forEach(ctx::setVariable);
         ctx.setVariable("time", Instant.now().truncatedTo(ChronoUnit.SECONDS));
 
         String finalHtml = templateEngineLocal.process(
-                LOCAL_TEMPLATES_PATH.resolve(template + ".html").toAbsolutePath().toString(),
+                resolved.toString(),
                 ctx
         );
 

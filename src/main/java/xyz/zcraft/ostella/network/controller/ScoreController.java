@@ -317,7 +317,7 @@ public class ScoreController {
                             }
 
                             final ScoreRecord scoreRecord = stored.stream()
-                                    .max(Comparator.comparingDouble(ScoreRecord::pp))
+                                    .max(Comparator.comparing(ScoreRecord::pp, Comparator.nullsFirst(Comparator.naturalOrder())))
                                     .orElseThrow(() -> new ApiException(ErrorCode.NO_SCORE_FOUND));
 
                             return router.getScore(scoreRecord.scoreId())
@@ -366,7 +366,7 @@ public class ScoreController {
 
     public CompletableFuture<Score> getScoreFromBeatmapsetAsync(@NotNull Context context) {
         final long ms = requireLong(context, "ms");
-        final int i = requireInt(context, "i");
+        final int i = requirePositiveInt(context, "i");
         final long u = requireLong(context, "u");
         final String mod = optionalString(context, "mod");
 
@@ -389,10 +389,12 @@ public class ScoreController {
                                     throw new ApiException(ErrorCode.NO_SCORE_FOUND);
                                 }
 
-                                stored.add(ScoreRecord.fromScore(onlineScore));
+                                if (onlineScore != null) {
+                                    stored.add(ScoreRecord.fromScore(onlineScore));
+                                }
 
                                 final ScoreRecord scoreRecord = stored.stream()
-                                        .max(Comparator.comparingDouble(ScoreRecord::pp))
+                                        .max(Comparator.comparing(ScoreRecord::pp, Comparator.nullsFirst(Comparator.naturalOrder())))
                                         .orElseThrow(() -> new ApiException(ErrorCode.NO_SCORE_FOUND));
 
                                 return router.getScore(scoreRecord.scoreId())
@@ -659,6 +661,7 @@ public class ScoreController {
                     return executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
                             .thenCompose(user -> {
                                 if (user == null
+                                        || user.getStatistics() == null
                                         || user.getStatistics().getGlobalRank() == null
                                         || user.getStatistics().getGlobalRank() > minRank) {
                                     return findAvailableScore(userIds, minRank, weights, maxLimit);
@@ -702,6 +705,9 @@ public class ScoreController {
                 .stream()
                 .max(Double::compareTo)
                 .get();
+        if (maxWeight <= 0) {
+            return Map.of();
+        }
 
         HashMap<ScoreEntry, Double> finalWeights = new HashMap<>();
 
@@ -727,11 +733,18 @@ public class ScoreController {
             finalWeights.put(entry.getKey(), finalWeight);
         }
 
+        if (finalWeights.isEmpty()) {
+            return Map.of();
+        }
+
         // Extra normalization to make the result more human-friendly, maybe...
         final double maxFinalWeight = finalWeights.values()
                 .stream()
                 .max(Double::compareTo)
-                .orElseThrow();
+                .orElse(0.0);
+        if (maxFinalWeight <= 0) {
+            return Map.of();
+        }
 
         for (var entry : finalWeights.entrySet()) {
             entry.setValue(entry.getValue() / maxFinalWeight);
@@ -803,7 +816,7 @@ public class ScoreController {
     }
 
     public void removeScoreById(@NotNull Context ctx) {
-        final long scoreId = requirePathLong(ctx, "scoreId");
+        final long scoreId = requirePathScoreId(ctx, "scoreId");
         final Long user = optionalLong(ctx, "user", null);
 
         final ScoreRecord storedScore = ScoreStore.getScore(scoreId);

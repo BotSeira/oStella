@@ -81,7 +81,7 @@ public class MultiplayerController {
             if (item.getId() == currentItem.getId()) break;
         }
 
-        completed.sort(Comparator.comparing(Room.PlaylistItem::getPlayedAt));
+        completed.sort(Comparator.comparing(Room.PlaylistItem::getPlayedAt, Comparator.nullsLast(String::compareTo)));
 
         return List.copyOf(completed);
     }
@@ -185,7 +185,7 @@ public class MultiplayerController {
             if (game.getId() == currentGame.getId()) break;
         }
 
-        completed.sort(Comparator.comparing(Match.MatchGame::getEndTime));
+        completed.sort(Comparator.comparing(Match.MatchGame::getEndTime, Comparator.nullsLast(String::compareTo)));
 
         return List.copyOf(completed);
     }
@@ -473,6 +473,9 @@ public class MultiplayerController {
         long playlistItemId = positivePathId(context, "playlistItemId");
         final Integer customBo = optionalInteger(context, "bo", null);
         final Integer customWarmups = optionalInteger(context, "warmup", null);
+        if (customWarmups != null && customWarmups < 0) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "warmup must be >= 0");
+        }
 
         RoomVersion version = roomVersion(context);
         context.future(() -> executor

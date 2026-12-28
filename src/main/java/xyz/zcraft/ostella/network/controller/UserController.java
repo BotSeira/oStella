@@ -284,8 +284,12 @@ public class UserController {
     public void getRecentScoresBatch(@NotNull Context context) {
         final RecentScoresBatchBody body = GSON.fromJson(context.body(), RecentScoresBatchBody.class);
 
-        if (body.userIds() == null || body.userIds().isEmpty()) {
+        if (body == null || body.userIds() == null || body.userIds().isEmpty()) {
             context.status(400).result(Response.error("Missing 'user_ids' array in request body", ErrorCode.ILLEGAL_ARGUMENT).toString());
+            return;
+        }
+        if (body.limit() <= 0 || body.limit() > OsuApi.MAX_USER_SCORES_LIMIT) {
+            context.status(400).result(Response.error("limit must be between 1 and " + OsuApi.MAX_USER_SCORES_LIMIT, ErrorCode.ILLEGAL_ARGUMENT).toString());
             return;
         }
 
@@ -407,6 +411,12 @@ public class UserController {
         final long userId = requirePathLong(context, "userId");
 
         context.future(() -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
+                .thenApply(user -> {
+                    if (user == null) {
+                        throw new ApiException(ErrorCode.NO_USER_FOUND, "No user found");
+                    }
+                    return user;
+                })
                 .thenApplyAsync(renderer::renderUserCard, renderer.getRenderExecutor())
                 .thenAccept(bytes -> context.status(200).contentType("image/png").result(bytes)));
     }
@@ -417,11 +427,19 @@ public class UserController {
                 OsuApi.getUser(tokenManager.getTokenData(), userId));
 
         context.future(() -> userFuture.thenApply(userExtended -> {
+                    if (userExtended == null) {
+                        throw new ApiException(ErrorCode.NO_USER_FOUND, "No user found");
+                    }
+                    var stats = userExtended.getStatistics();
                     JsonObject result = new JsonObject();
                     result.addProperty("id", userExtended.getId());
                     result.addProperty("username", userExtended.getUsername());
-                    result.addProperty("global_rank", userExtended.getStatistics().getGlobalRank());
-                    result.addProperty("country_rank", userExtended.getStatistics().getRank().getCountry());
+                    if (stats != null) {
+                        result.addProperty("global_rank", stats.getGlobalRank());
+                        if (stats.getRank() != null) {
+                            result.addProperty("country_rank", stats.getRank().getCountry());
+                        }
+                    }
                     result.addProperty("country_code", userExtended.getCountryCode());
                     return result;
                 })
@@ -471,7 +489,12 @@ public class UserController {
         }
 
         context.future(() -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), body.userName()))
-                .thenAccept(u -> putResult(context, u))
+                .thenAccept(u -> {
+                    if (u == null) {
+                        throw new ApiException(ErrorCode.NO_USER_FOUND, "No user found");
+                    }
+                    putResult(context, u);
+                })
         );
     }
 
@@ -501,7 +524,7 @@ public class UserController {
 
         context.future(() -> CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
                 .thenApply(_ -> {
-                    final List<User> list = futures.stream().map(CompletableFuture::join).toList();
+                    final List<User> list = futures.stream().map(CompletableFuture::join).filter(Objects::nonNull).toList();
                     if (list.isEmpty())
                         throw new ApiException(ErrorCode.NO_USER_FOUND, "No user found for the provided username!");
                     HashMap<String, User> userMap = new HashMap<>();
@@ -918,11 +941,17 @@ public class UserController {
     public void getUserHistory(@NotNull Context ctx) {
         final long userId = requirePathLong(ctx, "userId");
         final Integer days = optionalInteger(ctx, "days", 1);
+        if (days == null || days < 0) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "days must be >= 0");
+        }
 
         ctx.future(() -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
                 .thenAccept(u -> {
+                    if (u == null) {
+                        throw new ApiException(ErrorCode.NO_USER_FOUND, "No user found");
+                    }
                     var records = UserStatisticsStore.getUserHistory(userId, days);
-                    putResult(ctx, Map.of("user", u, "history", records));
+                    putResult(ctx, Map.of("user", u, "history", records == null ? List.of() : records));
                 })
         );
     }
