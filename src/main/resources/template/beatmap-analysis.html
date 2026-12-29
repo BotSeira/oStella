@@ -469,7 +469,7 @@
         <div class="summary-panel">
             <div class="section-kicker">Performance</div>
             <div class="pp-total-row">
-                <div class="pp-total" th:text="${#numbers.formatDecimal(analysis.diff().getPpSS(),1,1) + 'pp'}">
+                <div class="pp-total" th:text="${#numbers.formatDecimal(analysis.diff().pp().ss(),1,1) + 'pp'}">
                     529.9pp
                 </div>
             </div>

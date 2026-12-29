@@ -170,27 +170,26 @@ public class ReplayController {
     }
 
     private CompletionStage<Void> finalizeReplay(@NotNull Context context, Score score,
-                                                 ReplayService.QqUploadRequest qqUpload, String skinName) {
+                                                 RenderBody request) {
         final double start = optionalDouble(context, "start");
         final double end = optionalDouble(context, "end");
         final boolean obscured = optionalBoolean(context, "obscured", false);
 
         Router.ensurePp(score);
 
-        return renderScoreForAsync(context, score, start, end, obscured, qqUpload, skinName);
+        return renderScoreForAsync(context, score, start, end, obscured, request);
     }
 
     public void queueReplayRenderOfId(@NotNull Context context) {
         long scoreId = requirePathScoreId(context, "scoreId");
-        final String skin = optionalString(context, "skin");
-        ReplayService.QqUploadRequest qqUpload = parseQqUpload(context);
+        RenderBody request = renderBody(context);
         context.future(() ->
                 router.getScore(scoreId).thenCompose(score -> {
                     if (score == null) {
                         throw new ApiException(ErrorCode.NO_SCORE_FOUND, "No score found for this ID!");
                     }
 
-                    return finalizeReplay(context, score, qqUpload, skin);
+                    return finalizeReplay(context, score, request);
                 })
         );
     }
@@ -206,8 +205,8 @@ public class ReplayController {
     public void renderShowcaseOfIds(@NotNull Context context) {
         if (replayService == null) return;
 
-        final ShowcaseRequest showcaseRequest = GSON.fromJson(context.body(), ShowcaseRequest.class);
-        final List<String> scoreIds = showcaseRequest.ids();
+        final RenderBody request = renderBody(context);
+        final List<String> scoreIds = request.requireIds();
 
         context.future(() -> {
             List<CompletableFuture<Score>> scoreFutures = scoreIds.stream()
@@ -215,17 +214,17 @@ public class ReplayController {
                     .map(router::getScore)
                     .toList();
 
-            return finalizeShowcase(context, scoreFutures, showcaseRequest.qqUpload());
+            return finalizeShowcase(context, scoreFutures, request);
         });
     }
 
     public void renderShowcaseOfUsers(@NotNull Context context) {
         if (replayService == null) return;
 
-        final ShowcaseRequest showcaseRequest = GSON.fromJson(context.body(), ShowcaseRequest.class);
+        final RenderBody request = renderBody(context);
 
         final long m = requirePathLong(context, "beatmapId");
-        final List<String> ids = showcaseRequest.ids();
+        final List<String> ids = request.requireIds();
 
         final Set<Long> scoreIds = new HashSet<>();
 
@@ -254,7 +253,7 @@ public class ReplayController {
 
             scoreFutures.addAll(scoreIds.stream().map(router::getScore).toList());
 
-            return finalizeShowcase(context, scoreFutures, showcaseRequest.qqUpload());
+            return finalizeShowcase(context, scoreFutures, request);
         });
     }
 
@@ -275,15 +274,10 @@ public class ReplayController {
             throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid preview time range");
         }
 
-        final String skin = optionalString(context, "skin");
-
-        final PreviewRequest request;
+        final RenderBody request = renderBody(context);
         final String mods;
         try {
-            request = context.body().isBlank()
-                    ? new PreviewRequest(null, null)
-                    : GSON.fromJson(context.body(), PreviewRequest.class);
-            mods = BeatmapPreviewService.normalizeMods(request == null ? null : request.mods());
+            mods = BeatmapPreviewService.normalizeMods(request.mods());
         } catch (RuntimeException e) {
             throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, e.getMessage(), e);
         }
@@ -315,7 +309,7 @@ public class ReplayController {
                         Path beatmapset = CacheService.getBeatmapsetArchivePath(beatmapsetId);
                         ReplayService.QueuedJob queued = replayService.queueRenderPreview(
                                 beatmapId, beatmapsetId, beatmapset, segment.start(), segment.end(), mods,
-                                request == null ? null : request.qqUpload(), skin
+                                request.qqUpload(), request.renderConfig()
                         );
 
                         JsonObject obj = new JsonObject();
@@ -348,7 +342,7 @@ public class ReplayController {
     @NonNull
     private CompletableFuture<?> finalizeShowcase(@NotNull Context context,
                                                   List<CompletableFuture<Score>> scoreFutures,
-                                                  ReplayService.QqUploadRequest qqUpload) {
+                                                  RenderBody request) {
         return CompletableFuture.allOf(
                         scoreFutures.toArray(new CompletableFuture<?>[0])
                 )
@@ -364,13 +358,13 @@ public class ReplayController {
                             .collect(Collectors.toCollection(LinkedList::new));
                 })
                 .thenCompose(validScores ->
-                        renderShowcaseForAsync(context, validScores, qqUpload)
+                        renderShowcaseForAsync(context, validScores, request)
                 );
     }
 
     private CompletableFuture<Void> renderScoreForAsync(@NotNull Context context, Score score, Double start,
                                                         Double end, boolean obscured,
-                                                        ReplayService.QqUploadRequest qqUpload, String skinName) {
+                                                        RenderBody request) {
         if (replayService == null) return CompletableFuture.completedFuture(null);
 
         if (!CacheService.hasReplayCache(score.getId()) && !score.getHasReplay()) {
@@ -395,8 +389,8 @@ public class ReplayController {
                     final ReplayService.QueuedJob queued =
                             replayService.queueRender(
                                     ScoreId.renderAssetId(score.getId()), replayPath,
-                                    score.getBeatmapset().getId(), beatmapset, start, end, obscured, qqUpload,
-                                    skinName
+                                    score.getBeatmapset().getId(), beatmapset, start, end, obscured,
+                                    request.qqUpload(), request.renderConfig()
                             );
 
                     score.getBeatmap().setBeatmapset(score.getBeatmapset());
@@ -416,7 +410,7 @@ public class ReplayController {
     }
 
     private CompletableFuture<Void> renderShowcaseForAsync(@NotNull Context context, LinkedList<Score> scores,
-                                                           ReplayService.QqUploadRequest qqUpload) {
+                                                           RenderBody request) {
         if (replayService == null) return CompletableFuture.completedFuture(null);
 
         if (scores.isEmpty()) {
@@ -425,8 +419,6 @@ public class ReplayController {
 
         final long beatmapId = scores.getFirst().getBeatmap().getId();
         final long beatmapsetId = scores.getFirst().getBeatmap().getBeatmapsetId();
-
-        final String skin = optionalString(context, "skin");
 
         CompletableFuture<Boolean> cacheFuture = executor.enqueueAsync(() ->
                 CacheService.cacheBeatmapsetFile(beatmapsetId));
@@ -464,7 +456,8 @@ public class ReplayController {
                                     "Failed to prepare beatmapset for osuRenderer", e);
                         }
                         final ReplayService.QueuedJob queued = replayService.queueRenderShowcase(
-                                String.valueOf(beatmapId), beatmapsetId, replays, beatmapset, qqUpload, skin
+                                String.valueOf(beatmapId), beatmapsetId, replays, beatmapset,
+                                request.qqUpload(), request.renderConfig()
                         );
 
                         JsonObject obj = new JsonObject();
@@ -591,18 +584,16 @@ public class ReplayController {
         return new UploadedReplay(local.id(), local.score());
     }
 
-    private ReplayService.QqUploadRequest parseQqUpload(Context context) {
-        if (context.body().isBlank()) {
-            return null;
-        }
+    private RenderBody renderBody(Context context) {
         try {
-            JsonObject body = GSON.fromJson(context.body(), JsonObject.class);
-            if (body == null || !body.has("qqUpload") || body.get("qqUpload").isJsonNull()) {
-                return null;
-            }
-            return GSON.fromJson(body.get("qqUpload"), ReplayService.QqUploadRequest.class);
+            RenderBody body = GSON.fromJson(context.body(), RenderBody.class);
+            if (body == null) body = new RenderBody(null, null, null, null);
+            JsonObject config = body.renderConfig() == null ? new JsonObject() : body.renderConfig();
+            String skin = optionalString(context, "skin");
+            if (!config.has("skin") && skin != null) config.addProperty("skin", skin);
+            return new RenderBody(body.ids(), body.mods(), body.qqUpload(), config);
         } catch (RuntimeException e) {
-            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid qqUpload request", e);
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid render request", e);
         }
     }
 
@@ -613,9 +604,11 @@ public class ReplayController {
     private record UploadedReplay(String id, Score score) {
     }
 
-    public record ShowcaseRequest(List<String> ids, ReplayService.QqUploadRequest qqUpload) {
-    }
-
-    public record PreviewRequest(String mods, ReplayService.QqUploadRequest qqUpload) {
+    private record RenderBody(List<String> ids, String mods, ReplayService.QqUploadRequest qqUpload,
+                              JsonObject renderConfig) {
+        List<String> requireIds() {
+            if (ids == null || ids.isEmpty()) throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Missing ids");
+            return ids;
+        }
     }
 }

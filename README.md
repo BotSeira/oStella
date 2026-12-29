@@ -279,6 +279,26 @@ share `replayRender.apiKey`. oStella checks every worker before submission, pref
 an idle worker, skips unreachable workers, and falls back across busy queues. It
 returns a queue-full error only when every configured worker rejects the job as full.
 The legacy `replayRender.rendererUrl` field remains supported as a single-worker fallback.
+All four render POST endpoints accept an optional `renderConfig` object alongside
+`mods`, `ids` or `qqUpload` in the JSON body. SeiraCore sends the complete user
+settings. The legacy `skin` query parameter is used when `renderConfig.skin` is absent.
+Time range and obscured mode remain query parameters.
+
+```json
+{
+  "renderConfig": {
+    "skin": "default",
+    "replayEnableVideo": false,
+    "replayEnableStoryboard": true,
+    "replayBackgroundDim": 0.8,
+    "replayShowKeys": true,
+    "replayShowHitError": true,
+    "replayShowStrain": true,
+    "beatmapPreviewCursor": "default"
+  }
+}
+```
+
 SeiraCore may also include an optional `qqUpload` object containing a short-lived
 QQ access token and the destination. oStella passes it through without using or
 persisting it. After osuRenderer uploads the completed MP4, `/status` returns the
