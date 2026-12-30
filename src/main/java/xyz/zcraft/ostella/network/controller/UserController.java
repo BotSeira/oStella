@@ -7,14 +7,21 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import xyz.zcraft.ostella.addpp.BpProjection;
-import xyz.zcraft.ostella.data.*;
+import xyz.zcraft.ostella.api.EtxApi;
+import xyz.zcraft.ostella.api.OsuApi;
+import xyz.zcraft.ostella.data.CalculatedProfileScore;
+import xyz.zcraft.ostella.data.PerformanceBreakdown;
+import xyz.zcraft.ostella.data.ProfileCalculation;
+import xyz.zcraft.ostella.data.ReworkedScore;
+import xyz.zcraft.ostella.data.etx.EtxDuelRating;
+import xyz.zcraft.ostella.data.score.*;
 import xyz.zcraft.ostella.db.ScoreStore;
 import xyz.zcraft.ostella.db.SetMetaStore;
+import xyz.zcraft.ostella.db.UserStatisticsStore;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.*;
 import xyz.zcraft.ostella.service.AsyncService;
 import xyz.zcraft.ostella.service.CacheService;
-import xyz.zcraft.ostella.service.PpCalculatorService;
 import xyz.zcraft.ostella.service.RenderService;
 import xyz.zcraft.ostella.util.ScoreListRange;
 import xyz.zcraft.ostella.util.Scores;
@@ -23,9 +30,9 @@ import xyz.zcraft.ostella.whatif.RankPpModel;
 import xyz.zcraft.ostella.whatif.WhatIfEstimates;
 import xyz.zcraft.ostella.whatif.WhatIfService;
 import xyz.zcraft.osu.model.*;
+import xyz.zcraft.osu.parser.BeatmapAnalyzer;
 import xyz.zcraft.osu.parser.BeatmapParser;
-import xyz.zcraft.osu.parser.OsuParser;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
 import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
 import xyz.zcraft.osu.parser.exception.ParseException;
@@ -150,7 +157,7 @@ public class UserController {
         List<ScoreEntry> entries = candidates.stream().filter(entry ->
                 filters.stream().allMatch(filter -> filter.matches(entry, () -> {
                     long id = entry.getScore().getBeatmapset().getId();
-                    var set = executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), id)).join();
+                    var set = executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), id)).join();
                     tryCache(set);
                     return set;
                 }, counter))).toList();
@@ -181,7 +188,7 @@ public class UserController {
         var verbosity = ResponseVerbosity.forJson(context);
         var range = ScoreListRange.from(context);
         var filters = requireScoreFilters(context, router::getReplayBlocking);
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getUserScores(
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getUserScores(
                         tokenManager.getTokenData(), userId, type, range.count(), range.offset()))
                 .thenCompose(scores -> {
                     if (type == ScoreType.BEST && (scores == null || scores.isEmpty()))
@@ -199,7 +206,7 @@ public class UserController {
 
     private CompletableFuture<UserExtended> getScoreListUser(long userId) {
         return executor.enqueueAsync(() -> {
-            var user = OsuAPI.getUser(tokenManager.getTokenData(), userId);
+            var user = OsuApi.getUser(tokenManager.getTokenData(), userId);
             if (user == null) throw new ApiException(ErrorCode.NO_USER_FOUND);
             return user;
         });
@@ -222,7 +229,7 @@ public class UserController {
                 for (int j = start; j < end; j++) {
                     batch.add(uidArr.get(j).getAsLong());
                 }
-                userFutures.add(executor.enqueueAsync(() -> OsuAPI.getUsers(tokenManager.getTokenData(), batch))
+                userFutures.add(executor.enqueueAsync(() -> OsuApi.getUsers(tokenManager.getTokenData(), batch))
                         .thenApply(users -> {
                             if (users == null || users.isEmpty()) {
                                 throw new ApiException(ErrorCode.NO_USER_FOUND, "No users found for the provided ids!");
@@ -263,13 +270,13 @@ public class UserController {
         }
 
         context.future(() -> executor
-                .enqueueAsync(() -> OsuAPI.getSelf(auth))
+                .enqueueAsync(() -> OsuApi.getSelf(auth))
                 .thenApply(u -> {
                     if (u == null)
                         throw new ApiException(ErrorCode.NO_USER_FOUND, "No user found for the provided token!");
                     return u;
                 })
-                .thenCompose(u -> executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), u.getId())))
+                .thenCompose(u -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), u.getId())))
                 .thenAccept(u -> context.status(200).result(new Response(true, "Success", GSON.toJsonTree(u)).toString()))
         );
     }
@@ -277,14 +284,18 @@ public class UserController {
     public void getRecentScoresBatch(@NotNull Context context) {
         final RecentScoresBatchBody body = GSON.fromJson(context.body(), RecentScoresBatchBody.class);
 
-        if (body.userIds() == null || body.userIds().isEmpty()) {
+        if (body == null || body.userIds() == null || body.userIds().isEmpty()) {
             context.status(400).result(Response.error("Missing 'user_ids' array in request body", ErrorCode.ILLEGAL_ARGUMENT).toString());
+            return;
+        }
+        if (body.limit() <= 0 || body.limit() > OsuApi.MAX_USER_SCORES_LIMIT) {
+            context.status(400).result(Response.error("limit must be between 1 and " + OsuApi.MAX_USER_SCORES_LIMIT, ErrorCode.ILLEGAL_ARGUMENT).toString());
             return;
         }
 
         final HashMap<Long, CompletableFuture<List<Score>>> scoreFutures = new HashMap<>();
         for (Long userId : body.userIds()) {
-            scoreFutures.put(userId, executor.enqueueAsync(() -> OsuAPI.getUserScores(
+            scoreFutures.put(userId, executor.enqueueAsync(() -> OsuApi.getUserScores(
                     tokenManager.getTokenData(), userId, body.includeFails() ? ScoreType.RECENT : ScoreType.RECENT_PASS, body.limit())
             ));
         }
@@ -324,8 +335,8 @@ public class UserController {
         final int days = daysParam == null ? 1 : requirePositiveInt(context, "days");
         final Instant cutoff = Instant.now().minus(days, ChronoUnit.DAYS);
         final CompletableFuture<List<Score>> bestScoresFuture = executor.enqueueAsync(() ->
-                OsuAPI.getUserScores(
-                        tokenManager.getTokenData(), userId, ScoreType.BEST, OsuAPI.MAX_USER_SCORES_LIMIT
+                OsuApi.getUserScores(
+                        tokenManager.getTokenData(), userId, ScoreType.BEST, OsuApi.MAX_USER_SCORES_LIMIT
                 ));
 
         context.future(() -> bestScoresFuture
@@ -362,9 +373,9 @@ public class UserController {
         }
 
         final CompletableFuture<UserExtended> userFuture = executor.enqueueAsync(() ->
-                OsuAPI.getUser(tokenManager.getTokenData(), userId));
+                OsuApi.getUser(tokenManager.getTokenData(), userId));
         final CompletableFuture<List<Score>> topScoresFuture = executor.enqueueAsync(() ->
-                OsuAPI.getUserScores(
+                OsuApi.getUserScores(
                         tokenManager.getTokenData(),
                         userId,
                         ScoreType.BEST,
@@ -399,7 +410,13 @@ public class UserController {
     public void getUserCard(@NotNull Context context) {
         final long userId = requirePathLong(context, "userId");
 
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), userId))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
+                .thenApply(user -> {
+                    if (user == null) {
+                        throw new ApiException(ErrorCode.NO_USER_FOUND, "No user found");
+                    }
+                    return user;
+                })
                 .thenApplyAsync(renderer::renderUserCard, renderer.getRenderExecutor())
                 .thenAccept(bytes -> context.status(200).contentType("image/png").result(bytes)));
     }
@@ -407,14 +424,22 @@ public class UserController {
     public void getUserRank(@NotNull Context context) {
         final long userId = requirePathLong(context, "userId");
         final CompletableFuture<UserExtended> userFuture = executor.enqueueAsync(() ->
-                OsuAPI.getUser(tokenManager.getTokenData(), userId));
+                OsuApi.getUser(tokenManager.getTokenData(), userId));
 
         context.future(() -> userFuture.thenApply(userExtended -> {
+                    if (userExtended == null) {
+                        throw new ApiException(ErrorCode.NO_USER_FOUND, "No user found");
+                    }
+                    var stats = userExtended.getStatistics();
                     JsonObject result = new JsonObject();
                     result.addProperty("id", userExtended.getId());
                     result.addProperty("username", userExtended.getUsername());
-                    result.addProperty("global_rank", userExtended.getStatistics().getGlobalRank());
-                    result.addProperty("country_rank", userExtended.getStatistics().getRank().getCountry());
+                    if (stats != null) {
+                        result.addProperty("global_rank", stats.getGlobalRank());
+                        if (stats.getRank() != null) {
+                            result.addProperty("country_rank", stats.getRank().getCountry());
+                        }
+                    }
                     result.addProperty("country_code", userExtended.getCountryCode());
                     return result;
                 })
@@ -438,7 +463,7 @@ public class UserController {
         }
 
         context.future(() -> executor
-                .enqueueAsync(() -> OsuAPI.getFriends(auth))
+                .enqueueAsync(() -> OsuApi.getFriends(auth))
                 .thenApply(r -> {
                     if (r == null)
                         throw new ApiException(ErrorCode.NO_USER_FOUND, "No user found for the provided token!");
@@ -463,8 +488,13 @@ public class UserController {
             return;
         }
 
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), body.userName()))
-                .thenAccept(u -> putResult(context, u))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), body.userName()))
+                .thenAccept(u -> {
+                    if (u == null) {
+                        throw new ApiException(ErrorCode.NO_USER_FOUND, "No user found");
+                    }
+                    putResult(context, u);
+                })
         );
     }
 
@@ -489,12 +519,12 @@ public class UserController {
 
 
         final var futures = names.stream()
-                .map(u -> executor.enqueueAsync(() -> (User) OsuAPI.getUser(tokenManager.getTokenData(), u)))
+                .map(u -> executor.enqueueAsync(() -> (User) OsuApi.getUser(tokenManager.getTokenData(), u)))
                 .toList();
 
         context.future(() -> CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
                 .thenApply(_ -> {
-                    final List<User> list = futures.stream().map(CompletableFuture::join).toList();
+                    final List<User> list = futures.stream().map(CompletableFuture::join).filter(Objects::nonNull).toList();
                     if (list.isEmpty())
                         throw new ApiException(ErrorCode.NO_USER_FOUND, "No user found for the provided username!");
                     HashMap<String, User> userMap = new HashMap<>();
@@ -508,7 +538,7 @@ public class UserController {
     }
 
     private void getUserInfoJson(@NotNull Context context, long userId) {
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), userId))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
                 .thenAccept(user -> {
                     if (user == null) throw new ApiException(ErrorCode.NO_USER_FOUND);
                     putRankPpHeaders(context, user);
@@ -537,6 +567,10 @@ public class UserController {
 
     private byte[] renderReworkedBest(ReworkedBestData data) {
         return renderer.renderReworkedBest(data);
+    }
+
+    private byte[] renderEtx(EtxData data) {
+        return renderer.renderEtxSingle(data);
     }
 
     public void getDerankedBest(@NotNull Context ctx) {
@@ -625,14 +659,14 @@ public class UserController {
     }
 
     private CompletableFuture<DerankedScores> loadDerankedScores(long userId, ScoreListRange range, List<ScoreFilter> filters) {
-        int limit = OsuAPI.MAX_USER_SCORES_LIMIT;
-        return executor.enqueueAsync(() -> OsuAPI.getUserScores(tokenManager.getTokenData(), userId, ScoreType.BEST, limit))
+        int limit = OsuApi.MAX_USER_SCORES_LIMIT;
+        return executor.enqueueAsync(() -> OsuApi.getUserScores(tokenManager.getTokenData(), userId, ScoreType.BEST, limit))
                 .thenCompose(official -> {
                     var combined = new ArrayList<>(official);
                     CompletableFuture<Void> loaded = CompletableFuture.completedFuture(null);
                     for (var type : List.of(ScoreType.RECENT_PASS, ScoreType.FIRSTS, ScoreType.PINNED)) {
                         loaded = loaded.thenCompose(_ -> executor.enqueueAsync(() ->
-                                        OsuAPI.getUserScores(tokenManager.getTokenData(), userId, type, limit))
+                                        OsuApi.getUserScores(tokenManager.getTokenData(), userId, type, limit))
                                 .thenAccept(combined::addAll));
                     }
                     return loaded.thenCompose(_ -> {
@@ -683,7 +717,7 @@ public class UserController {
             var beatmap = beatmaps.computeIfAbsent(score.getBeatmapId(), id ->
                     CacheService.getBeatmapJsonCache(id).map(CompletableFuture::completedFuture)
                             .orElseGet(() -> executor.enqueueAsync(() -> {
-                                var fetched = OsuAPI.getBeatmap(tokenManager.getTokenData(), id);
+                                var fetched = OsuApi.getBeatmap(tokenManager.getTokenData(), id);
                                 if (fetched == null) throw new ApiException(ErrorCode.NO_BEATMAP_FOUND);
                                 tryCache(fetched);
                                 return fetched;
@@ -694,7 +728,7 @@ public class UserController {
                 return sets.computeIfAbsent(map.getBeatmapsetId(), id ->
                         CacheService.getBeatmapsetJsonCache(id).map(CompletableFuture::completedFuture)
                                 .orElseGet(() -> executor.enqueueAsync(() -> {
-                                    var fetched = OsuAPI.getBeatmapset(tokenManager.getTokenData(), id);
+                                    var fetched = OsuApi.getBeatmapset(tokenManager.getTokenData(), id);
                                     if (fetched == null) throw new ApiException(ErrorCode.NO_BEATMAPSET_FOUND);
                                     tryCache(fetched);
                                     return fetched;
@@ -709,11 +743,11 @@ public class UserController {
         final long beatmapId = requirePathLong(ctx, "beatmapId");
         final var verbosity = ResponseVerbosity.forJson(ctx);
 
-        ctx.future(() -> executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), userId))
+        ctx.future(() -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
                 .thenCompose(user -> {
                     if (user == null) throw new ApiException(ErrorCode.NO_USER_FOUND);
 
-                    return executor.enqueueAsync(() -> OsuAPI.getUserBeatmapScores(tokenManager.getTokenData(), userId, beatmapId))
+                    return executor.enqueueAsync(() -> OsuApi.getUserBeatmapScores(tokenManager.getTokenData(), userId, beatmapId))
                             .thenCompose(scoresBrief -> {
                                 final var futures = Optional.ofNullable(scoresBrief).orElseGet(List::of).stream()
                                         .map(Score::getId)
@@ -760,23 +794,17 @@ public class UserController {
 
     public void getReworkedBests(@NotNull Context ctx) {
         final long userId = requirePathLong(ctx, "userId");
-        final String calculatorVersion = requireString(ctx, "version");
+        var calculators = router.calculators(ctx);
         final var verbosity = ResponseVerbosity.forJson(ctx);
 
-        final PpCalculatorService calculator = router.getPpCalculatorServices().get(calculatorVersion);
-
-        if (calculator == null) {
-            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Calculator '%s' not found".formatted(calculatorVersion));
-        }
-
-        ctx.future(() -> executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), userId))
+        ctx.future(() -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
                 .thenCompose(user -> {
                     if (user == null) {
                         throw new ApiException(ErrorCode.NO_USER_FOUND);
                     }
 
-                    return executor.enqueueAsync(() -> OsuAPI.getUserScores(
-                                    tokenManager.getTokenData(), user.getId(), ScoreType.BEST, OsuAPI.MAX_USER_SCORES_LIMIT
+                    return executor.enqueueAsync(() -> OsuApi.getUserScores(
+                                    tokenManager.getTokenData(), user.getId(), ScoreType.BEST, OsuApi.MAX_USER_SCORES_LIMIT
                             ))
                             .thenCompose(bestScores -> {
                                 HashMap<Long, Beatmap> beatmaps = new HashMap<>();
@@ -794,25 +822,15 @@ public class UserController {
                                     CacheService.getBeatmapPath(bestScore.getBeatmapId());
                                 }
 
-                                return calculator.enqueueProfileCalculation(user.getId())
-                                        .thenApply(calc -> {
-                                            ArrayList<ReworkedScore> scores = new ArrayList<>(200);
-                                            for (CalculatedProfileScore score : calc.scores()) {
-                                                try {
-                                                    scores.add(toReworkedScore(score, beatmaps, beatmapsets));
-                                                } catch (ParseException e) {
-                                                    throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
-                                                } catch (AnalyzeException e) {
-                                                    throw new ApiException(ErrorCode.SCORE_PARSE_FAILED, e);
-                                                }
-                                            }
-                                            scores.sort(Comparator.comparingDouble(ReworkedScore::localPp).reversed());
-                                            return new ReworkedBestData(
-                                                    user, scores,
-                                                    calc.livePp(), calc.localPp(), calc.playcountPp(), calc.pp(),
-                                                    calculator.getName(), calculator.getDescription()
-                                            );
-                                        })
+                                CompletableFuture<ProfileCalculation> current = calculators.base() == null
+                                        ? CompletableFuture.completedFuture(null)
+                                        : calculators.base().enqueueProfileCalculation(userId);
+                                return current.thenCombine(calculators.target().enqueueProfileCalculation(userId),
+                                                (base, calc) -> new ReworkedBestData(
+                                                        user, reworkedScores(base, calc, beatmaps, beatmapsets),
+                                                        base == null ? calc.livePp() : base.localPp(),
+                                                        calc.localPp(), calc.playcountPp(), calc.pp(),
+                                                        calculators.label(), calculators.target().getDescription()))
                                         .thenCompose(data -> ImageResponse.respond(
                                                 ctx, data, verbosity::project, this::renderReworkedBest, renderer.getRenderExecutor()
                                         ));
@@ -820,13 +838,50 @@ public class UserController {
                 }));
     }
 
+    private List<ReworkedScore> reworkedScores(
+            ProfileCalculation base, ProfileCalculation target, Map<Long, Beatmap> beatmaps, Map<Long, Beatmapset> beatmapsets
+    ) {
+        // The CLI returns each profile in descending local PP order. Match by score ID, not by rank.
+        Map<Long, Integer> positions = new HashMap<>();
+        if (base != null) {
+            for (int i = 0; i < base.scores().size(); i++) {
+                positions.put(base.scores().get(i).liveId(), i);
+            }
+            if (positions.size() != target.scores().size()) {
+                throw new ApiException(ErrorCode.CALCULATION_FAILED);
+            }
+        }
+
+        List<ReworkedScore> scores = new ArrayList<>(target.scores().size());
+        for (var score : target.scores()) {
+            CalculatedProfileScore previous = null;
+            int change = score.positionChange();
+            if (base != null) {
+                Integer position = positions.remove(score.liveId());
+                if (position == null) throw new ApiException(ErrorCode.CALCULATION_FAILED);
+                previous = base.scores().get(position);
+                change = position - scores.size();
+            }
+            try {
+                scores.add(toReworkedScore(score, beatmaps, beatmapsets, previous, change));
+            } catch (ParseException e) {
+                throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
+            } catch (AnalyzeException e) {
+                throw new ApiException(ErrorCode.SCORE_PARSE_FAILED, e);
+            }
+        }
+        scores.sort(Comparator.comparingDouble(ReworkedScore::localPp).reversed());
+        return scores;
+    }
+
     private ReworkedScore toReworkedScore(
-            CalculatedProfileScore score, Map<Long, Beatmap> beatmaps, Map<Long, Beatmapset> beatmapsets
+            CalculatedProfileScore score, Map<Long, Beatmap> beatmaps, Map<Long, Beatmapset> beatmapsets,
+            CalculatedProfileScore base, int positionChange
     ) throws ParseException, AnalyzeException {
         final Beatmap beatmap = Optional.ofNullable(beatmaps.get(score.beatmapId()))
                 .orElseGet(() -> CacheService.getBeatmapJsonCache(score.beatmapId())
                         .orElseGet(() -> {
-                            final var bm = OsuAPI.getBeatmap(tokenManager.getTokenData(), score.beatmapId());
+                            final var bm = OsuApi.getBeatmap(tokenManager.getTokenData(), score.beatmapId());
                             tryCache(bm);
                             return bm;
                         }));
@@ -838,27 +893,66 @@ public class UserController {
         final Beatmapset beatmapset = Optional.ofNullable(beatmapsets.get(beatmap.getBeatmapsetId()))
                 .orElseGet(() -> CacheService.getBeatmapsetJsonCache(beatmap.getBeatmapsetId())
                         .orElseGet(() -> {
-                            final var set = OsuAPI.getBeatmapset(tokenManager.getTokenData(), beatmap.getBeatmapsetId());
+                            final var set = OsuApi.getBeatmapset(tokenManager.getTokenData(), beatmap.getBeatmapsetId());
                             tryCache(set);
                             return set;
                         }));
 
+        return new ReworkedScore(
+                beatmap, beatmapset, score.liveId(), score.rank(), score.combo(), score.accuracy(),
+                score.missCount(), score.count100(), score.count50(), score.count300(), score.mods(),
+                base == null ? currentStarRating(score) : base.localSr(),
+                base == null ? score.livePp() : base.localPp(), score.localSr(), score.localPp(), score.weight(),
+                score.endedAt(), score.performanceBreakdown(), positionChange
+        );
+    }
+
+    private double currentStarRating(CalculatedProfileScore score) throws ParseException, AnalyzeException {
         final List<Mod> modList = score.mods().stream().map(s -> {
             var mod = new Mod();
             mod.setAcronym(s);
             return mod;
         }).toList();
 
-        final Path beatmapPath = CacheService.getBeatmapPath(beatmap.getId());
+        final Path beatmapPath = CacheService.getBeatmapPath(score.beatmapId());
         final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(beatmapPath);
 
-        DiffSpec diffSpec = OsuParser.getDiffSpecForMods(osuBeatmap, modList);
+        final BeatmapSpecs specs = BeatmapAnalyzer.calculateProperties(osuBeatmap, modList);
 
-        return new ReworkedScore(
-                beatmap, beatmapset, score.liveId(), score.rank(), score.combo(), score.accuracy(),
-                score.missCount(), score.count100(), score.count50(), score.count300(), score.mods(),
-                diffSpec.getStar(), score.livePp(), score.localSr(), score.localPp(), score.weight(),
-                score.endedAt(), score.performanceBreakdown(), score.positionChange()
+        return specs.difficulty().starRating();
+    }
+
+    public void getUserEtx(@NotNull Context ctx) {
+        final long userId = requirePathLong(ctx, "userId");
+
+        ctx.future(() -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
+                .thenCompose(user -> {
+                    if (user == null) {
+                        throw new ApiException(ErrorCode.NO_USER_FOUND);
+                    }
+
+                    return executor.enqueueAsync(() -> EtxApi.getEtxProfile(userId))
+                            .thenApply(etx -> new EtxData(user, etx == null ? null : etx.duelRating()));
+                })
+                .thenCompose(data -> ImageResponse.respond(ctx, data, this::renderEtx, renderer.getRenderExecutor()))
+        );
+    }
+
+    public void getUserHistory(@NotNull Context ctx) {
+        final long userId = requirePathLong(ctx, "userId");
+        final Integer days = optionalInteger(ctx, "days", 1);
+        if (days == null || days < 0) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "days must be >= 0");
+        }
+
+        ctx.future(() -> executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
+                .thenAccept(u -> {
+                    if (u == null) {
+                        throw new ApiException(ErrorCode.NO_USER_FOUND, "No user found");
+                    }
+                    var records = UserStatisticsStore.getUserHistory(userId, days);
+                    putResult(ctx, Map.of("user", u, "history", records == null ? List.of() : records));
+                })
         );
     }
 
@@ -882,6 +976,11 @@ public class UserController {
     public record ReworkedBestData(
             UserExtended user, List<ReworkedScore> scores, double livePp, double localPp, double playcountPp,
             PerformanceBreakdown ppTypes, String ppVersion, String ppDesc
+    ) {
+    }
+
+    public record EtxData(
+            UserExtended user, EtxDuelRating data
     ) {
     }
 

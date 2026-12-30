@@ -1,4 +1,4 @@
-package xyz.zcraft.ostella.data;
+package xyz.zcraft.ostella.data.mp;
 
 import com.google.gson.annotations.SerializedName;
 

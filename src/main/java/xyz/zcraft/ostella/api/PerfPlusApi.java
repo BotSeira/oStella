@@ -1,4 +1,4 @@
-package xyz.zcraft.ostella.network;
+package xyz.zcraft.ostella.api;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;

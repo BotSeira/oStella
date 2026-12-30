@@ -11,13 +11,19 @@ import org.thymeleaf.context.Context;
 import org.thymeleaf.templatemode.TemplateMode;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 import org.thymeleaf.templateresolver.FileTemplateResolver;
-import xyz.zcraft.ostella.data.*;
+import xyz.zcraft.ostella.data.UserPerformanceSummary;
+import xyz.zcraft.ostella.data.beatmap.BeatmapAnalysisData;
+import xyz.zcraft.ostella.data.mp.MultiplayerResultData;
+import xyz.zcraft.ostella.data.score.ScoreAnalysisData;
+import xyz.zcraft.ostella.data.score.ScoreCategoryTotals;
+import xyz.zcraft.ostella.data.score.ScoreEntry;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.ErrorCode;
+import xyz.zcraft.ostella.network.controller.ScoreController;
 import xyz.zcraft.ostella.network.controller.UserController;
 import xyz.zcraft.ostella.util.*;
 import xyz.zcraft.osu.model.*;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -25,6 +31,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -35,6 +42,11 @@ public class RenderService implements AutoCloseable {
     private static final Logger LOG = LogManager.getLogger(RenderService.class);
     private static final Path LOCAL_TEMPLATES_PATH = Path.of("templates");
     private static final Path LOCAL_ASSETS_PATH = LOCAL_TEMPLATES_PATH.resolve("assets");
+    private static final Map<String, String> BUNDLED_DEPENDENCIES = Map.of(
+            "/vendor/echarts/echarts.min.js", "echarts.js",
+            "/vendor/chartjs/chart.js", "chart.js"
+    );
+    private static final Map<String, byte[]> BUNDLED = loadBundled();
     @Getter
     private final ExecutorService renderExecutor;
     @Getter
@@ -82,6 +94,23 @@ public class RenderService implements AutoCloseable {
         }
     }
 
+    private static Map<String, byte[]> loadBundled() {
+        final Map<String, byte[]> deps = new HashMap<>();
+
+        BUNDLED_DEPENDENCIES.forEach((res, name) -> {
+            try (var stream = RenderService.class.getResourceAsStream(res)) {
+                if (stream == null) throw new IllegalStateException("Missing bundled " + name);
+                final byte[] bytes = stream.readAllBytes();
+                deps.put(name, bytes);
+                LOG.info("Loaded bundled {} ({} bytes)", name, bytes.length);
+            } catch (IOException e) {
+                throw new IllegalStateException("Cannot load bundled dependency " + res, e);
+            }
+        });
+
+        return deps;
+    }
+
     private static void setupRoutes(BrowserContext context) {
         context.route("http://ostella-cache/**", route -> {
             String url = route.request().url();
@@ -94,12 +123,29 @@ public class RenderService implements AutoCloseable {
 
         context.route("http://local-asset/**", route -> {
             String url = route.request().url();
-            String filename = url.substring("http://local-asset/".length());
-
-            Path imagePath = LOCAL_ASSETS_PATH.resolve(filename);
-
-            route.fulfill(new Route.FulfillOptions().setPath(imagePath));
+            try {
+                java.net.URI uri = java.net.URI.create(url);
+                String rawPath = uri.getPath();
+                String filename = rawPath == null ? "" : (rawPath.startsWith("/") ? rawPath.substring(1) : rawPath);
+                Path base = LOCAL_ASSETS_PATH.toAbsolutePath().normalize();
+                Path imagePath = base.resolve(filename).normalize();
+                if (!imagePath.startsWith(base) || !Files.isRegularFile(imagePath)) {
+                    route.abort();
+                    return;
+                }
+                route.fulfill(new Route.FulfillOptions().setPath(imagePath));
+            } catch (Exception e) {
+                route.abort();
+            }
         });
+
+        BUNDLED.forEach((s, bytes) -> context.route(
+                "http://ostella-assets/" + s,
+                route -> {
+                    LOG.info("Loading asset {} ({} bytes)", s, bytes.length);
+                    route.fulfill(new Route.FulfillOptions().setContentType("application/javascript").setBodyBytes(bytes));
+                }
+        ));
     }
 
     private byte[] takeScreenshot(String html) {
@@ -263,7 +309,7 @@ public class RenderService implements AutoCloseable {
         return takeScreenshot(finalHtml);
     }
 
-    public byte[] renderBeatmap(BeatmapExtended map, DiffSpec spec, List<Double> diff) {
+    public byte[] renderBeatmap(BeatmapExtended map, BeatmapSpecs spec, List<Double> diff) {
         Context ctx = createContext();
         ctx.setVariable("beatmap", map);
         ctx.setVariable("diff", spec);
@@ -289,15 +335,37 @@ public class RenderService implements AutoCloseable {
         return takeScreenshot(finalHtml);
     }
 
-    public byte[] renderScore(Score score, DiffSpec spec, Double calPp, boolean replayPresent) {
+    public byte[] renderScore(Score score, BeatmapSpecs spec, Double calPp, boolean replayPresent, Double ppFc) {
         Context ctx = createContext();
         ctx.setVariable("score", score);
         ctx.setVariable("diff", spec);
         ctx.setVariable("ppSafe", score.getPp() == null ? calPp : score.getPp());
+        ctx.setVariable("ppFc", ppFc);
         ctx.setVariable("time", Instant.now().truncatedTo(ChronoUnit.SECONDS));
         ctx.setVariable("replayPresent", replayPresent);
 
         String finalHtml = templateEngine.process("single-score", ctx);
+
+        return takeScreenshot(finalHtml);
+    }
+
+    public byte[] renderReworkedScore(ScoreController.ScoreComparison data, BeatmapSpecs spec) {
+        Context ctx = createContext();
+        ctx.setVariable("score", data.score());
+        ctx.setVariable("diff", spec);
+        ctx.setVariable("current", data.current());
+        ctx.setVariable("reworked", data.reworked());
+        ctx.setVariable("ppVersion", data.ppVersion());
+        ctx.setVariable("ppDesc", data.ppDesc());
+        return takeScreenshot(templateEngine.process("reworked-single-score", ctx));
+    }
+
+    public byte[] renderEtxSingle(UserController.EtxData etxData) {
+        Context ctx = createContext();
+        ctx.setVariable("user", etxData.user());
+        ctx.setVariable("data", etxData.data());
+
+        String finalHtml = templateEngine.process("etx-single", ctx);
 
         return takeScreenshot(finalHtml);
     }
@@ -347,12 +415,17 @@ public class RenderService implements AutoCloseable {
     }
 
     public byte[] renderCustomTemplate(String template, Map<String, Object> variables) {
+        Path base = LOCAL_TEMPLATES_PATH.toAbsolutePath().normalize();
+        Path resolved = base.resolve(template + ".html").normalize();
+        if (!resolved.startsWith(base)) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid template path");
+        }
         Context ctx = createContext();
         variables.forEach(ctx::setVariable);
         ctx.setVariable("time", Instant.now().truncatedTo(ChronoUnit.SECONDS));
 
         String finalHtml = templateEngineLocal.process(
-                LOCAL_TEMPLATES_PATH.resolve(template + ".html").toAbsolutePath().toString(),
+                resolved.toString(),
                 ctx
         );
 

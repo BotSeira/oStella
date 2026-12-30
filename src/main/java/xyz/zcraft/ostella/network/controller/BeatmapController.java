@@ -2,13 +2,13 @@ package xyz.zcraft.ostella.network.controller;
 
 import com.google.gson.JsonObject;
 import io.javalin.http.Context;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NonNull;
-import xyz.zcraft.ostella.data.BeatmapAnalysisData;
-import xyz.zcraft.ostella.data.BeatmapData;
-import xyz.zcraft.ostella.data.ScoreType;
+import xyz.zcraft.ostella.api.OsuApi;
+import xyz.zcraft.ostella.api.PerfPlusApi;
+import xyz.zcraft.ostella.data.beatmap.BeatmapAnalysisData;
+import xyz.zcraft.ostella.data.beatmap.BeatmapData;
+import xyz.zcraft.ostella.data.score.ScoreType;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.*;
 import xyz.zcraft.ostella.service.AsyncService;
@@ -22,9 +22,8 @@ import xyz.zcraft.osu.model.Score;
 import xyz.zcraft.osu.parser.BeatmapAnalyzer;
 import xyz.zcraft.osu.parser.BeatmapParser;
 import xyz.zcraft.osu.parser.BeatmapPatternAnalyzer;
-import xyz.zcraft.osu.parser.OsuParser;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapPatternAnalysis;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
 import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.data.beatmap.WindowDifficulty;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
@@ -41,7 +40,6 @@ import static xyz.zcraft.ostella.service.CacheService.tryCache;
 import static xyz.zcraft.ostella.util.RequestUtil.*;
 
 public class BeatmapController {
-    private static final Logger LOG = LogManager.getLogger(BeatmapController.class);
     final RenderService renderer;
     final AsyncService executor;
     final TokenManager tokenManager;
@@ -78,10 +76,10 @@ public class BeatmapController {
 
     private void lookupBeatmapOfSetAsync(@NotNull Context context) {
         final long ms = requireLong(context, "ms");
-        final int i = requireInt(context, "i");
+        final int i = requirePositiveInt(context, "i");
 
         context.future(() -> executor
-                .enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), ms))
+                .enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), ms))
                 .thenApply(beatmapset -> {
                     if (beatmapset == null)
                         throw new ApiException(ErrorCode.NO_BEATMAPSET_FOUND, "No beatmapset found");
@@ -89,6 +87,8 @@ public class BeatmapController {
                     tryCache(beatmapset);
 
                     final List<BeatmapExtended> beatmaps = beatmapset.getBeatmaps();
+                    if (beatmaps == null || i > beatmaps.size())
+                        throw new ApiException(ErrorCode.NO_BEATMAP_FOUND, "Beatmap index out of range");
                     beatmaps.sort(Comparator.comparingDouble(BeatmapExtended::getDifficultyRating));
                     BeatmapExtended beatmapExtended = beatmaps.get(i - 1);
                     beatmapExtended = BeatmapData.withBeatmapset(beatmapExtended, beatmapset);
@@ -119,12 +119,12 @@ public class BeatmapController {
         }
 
         context.future(() -> executor
-                .enqueueAsync(() -> roomId == null ? OsuAPI.getCurrentRoom(auth)
-                        : OsuAPI.getRoom(tokenManager.getTokenData(), roomId))
+                .enqueueAsync(() -> roomId == null ? OsuApi.getCurrentRoom(auth)
+                        : OsuApi.getRoom(tokenManager.getTokenData(), roomId))
                 .thenApply(MultiplayerLookup::currentItem)
                 .thenCompose(item -> item.getBeatmap() != null
                         ? java.util.concurrent.CompletableFuture.completedFuture(item.getBeatmap())
-                        : executor.enqueueAsync(() -> OsuAPI.getBeatmap(tokenManager.getTokenData(), item.getBeatmapId())))
+                        : executor.enqueueAsync(() -> OsuApi.getBeatmap(tokenManager.getTokenData(), item.getBeatmapId())))
                 .thenApply(beatmap -> {
                     if (beatmap == null) throw new ApiException(ErrorCode.NO_BEATMAP_FOUND);
                     return beatmap;
@@ -145,9 +145,9 @@ public class BeatmapController {
             default -> throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid score type: " + of);
         };
 
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getUserScores(tokenManager.getTokenData(), u, type, i))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getUserScores(tokenManager.getTokenData(), u, type, i))
                 .thenCompose(scores -> {
-                    if (scores == null || scores.isEmpty())
+                    if (scores == null || scores.size() < i)
                         throw new ApiException(ErrorCode.NO_SCORE_FOUND, "No scores found");
 
                     final Score score = scores.get(i - 1);
@@ -159,7 +159,7 @@ public class BeatmapController {
                     context.header("X-Beatmapset-Id", String.valueOf(beatmapsetId));
 
                     return executor
-                            .enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), beatmapsetId))
+                            .enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), beatmapsetId))
                             .thenApply(beatmapset -> {
                                 if (beatmapset != null) tryCache(beatmapset);
                                 return selectBeatmap(beatmapset, beatmapId);
@@ -202,7 +202,7 @@ public class BeatmapController {
     }
 
     private CompletableFuture<BeatmapExtended> loadBeatmap(long beatmapId) {
-        return executor.enqueueAsync(() -> OsuAPI.getBeatmapsetFromBeatmap(tokenManager.getTokenData(), beatmapId))
+        return executor.enqueueAsync(() -> OsuApi.getBeatmapsetFromBeatmap(tokenManager.getTokenData(), beatmapId))
                 .thenApply(beatmapset -> {
                     // Preserve caching before selection, including the missing-map case.
                     if (beatmapset != null) tryCache(beatmapset);
@@ -214,15 +214,19 @@ public class BeatmapController {
         try {
             final Path beatmapPath = CacheService.getBeatmapPath(beatmap.getId());
             final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(beatmapPath);
-            DiffSpec diffSpec = OsuParser.getDiffSpecForMap(osuBeatmap, mod);
+            var specs = BeatmapAnalyzer.calculateProperties(osuBeatmap, mod);
 
-            final List<Double> diff = BeatmapAnalyzer.getWindowDifficulties(osuBeatmap, Duration.ofSeconds((long) Math.max(3, (beatmap.getTotalLength() / 50.0))), diffSpec.getMods())
+            final List<Double> diff = BeatmapAnalyzer.getWindowDifficulties(
+                            osuBeatmap,
+                            Duration.ofSeconds((long) Math.max(3, (beatmap.getTotalLength() / 50.0))),
+                            specs.mods()
+                    )
                     .stream()
                     .map(WindowDifficulty::pp)
                     .map(pp -> pp * pp)
                     .toList();
 
-            return renderer.renderBeatmap(beatmap, diffSpec, diff);
+            return renderer.renderBeatmap(beatmap, specs, diff);
         } catch (Exception e) {
             throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
         }
@@ -243,7 +247,7 @@ public class BeatmapController {
         }
 
         context.future(() -> executor
-                .enqueueAsync(() -> OsuAPI.getBeatmapsetFromBeatmap(tokenManager.getTokenData(), beatmapId))
+                .enqueueAsync(() -> OsuApi.getBeatmapsetFromBeatmap(tokenManager.getTokenData(), beatmapId))
                 .thenApply(beatmapset -> {
                     BeatmapExtended beatmap = selectBeatmap(beatmapset, beatmapId);
                     context.header("X-Beatmap-Id", String.valueOf(beatmap.getId()));
@@ -251,13 +255,13 @@ public class BeatmapController {
                     return beatmap;
                 })
                 .thenCompose(beatmap -> {
-                    final DiffSpec diffSpec;
+                    final BeatmapSpecs diffSpec;
                     final BeatmapPatternAnalysis patterns;
                     try {
                         OsuBeatmap parsed = BeatmapParser.parseBeatmap(
                                 CacheService.getBeatmapPath(beatmap.getId()));
-                        diffSpec = OsuParser.getDiffSpecForMap(parsed, normalizedMods);
-                        patterns = BeatmapPatternAnalyzer.analyze(parsed, diffSpec.getDifficulty());
+                        diffSpec = BeatmapAnalyzer.calculateProperties(parsed, normalizedMods);
+                        patterns = BeatmapPatternAnalyzer.analyze(parsed, diffSpec.attributes());
                     } catch (ParseException e) {
                         throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
                     } catch (AnalyzeException e) {
@@ -273,7 +277,7 @@ public class BeatmapController {
                                 return new BeatmapAnalysisData(
                                         beatmap,
                                         diffSpec,
-                                        diffSpec.getMods().stream().map(ModSettings::format).toList(),
+                                        diffSpec.mods().stream().map(ModSettings::format).toList(),
                                         performance,
                                         patterns);
                             })

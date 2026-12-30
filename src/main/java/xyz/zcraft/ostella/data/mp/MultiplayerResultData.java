@@ -1,4 +1,4 @@
-package xyz.zcraft.ostella.data;
+package xyz.zcraft.ostella.data.mp;
 
 import xyz.zcraft.osu.model.Mod;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapAttributes;

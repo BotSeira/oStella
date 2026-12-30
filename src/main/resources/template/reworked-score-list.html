@@ -2,10 +2,12 @@
 <html lang="en" xmlns="http://www.w3.org/1999/html" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!--suppress JSUnresolvedLibraryURL -->
+    <script src="../vendor/chartjs/chart.js" th:src="'http://ostella-assets/chart.js'"></script>
     <script>
         window.__OSTELLA_RENDER_READY__ = false;
     </script>
+    <!--suppress CssUnusedSymbol -->
     <style>
         * {
             box-sizing: border-box;
@@ -474,7 +476,7 @@
                 <span class="teamName" th:if="${user.team != null}" th:text="${user.team.name}">Team Name</span>
                 <div style="margin-left: auto; font-size: 1.5em;">
                     <span>PP Version:</span>
-                    <span style="font-weight: bold" th:text="${ppVersion}">pp-dev</span>
+                    <span style="font-weight: bold" th:text="${ppVersion}">pp-20261114</span>
                     <span style="font-weight: lighter; font-size: 0.75em;" th:text="'(' + ${ppDesc} + ')'">(2026-11-14 - 56a249de)</span>
                 </div>
             </div>
@@ -588,7 +590,7 @@
         </div>
         <div style="display: grid;">
             <span class="acc-number"
-                  th:text="${Osu.formatAccuracy(score.accuracy / 100)} + ' ' + ${score.combo} + 'x'">100.00% 456x</span>
+                  th:text="${Osu.formatAccuracy(score.accuracy)} + ' ' + ${score.combo} + 'x'">100.00% 456x</span>
             <div class="hit-stat" th:text="${Scores.getHitResultString(score)}">
                 456 / 132 / 12 / 34
             </div>

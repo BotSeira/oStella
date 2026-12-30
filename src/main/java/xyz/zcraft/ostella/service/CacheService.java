@@ -8,12 +8,13 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import xyz.zcraft.ostella.api.ApiActivity;
+import xyz.zcraft.ostella.api.OsuApi;
 import xyz.zcraft.ostella.cache.CacheControlRequest;
 import xyz.zcraft.ostella.cache.CacheControlResult;
 import xyz.zcraft.ostella.data.TokenData;
 import xyz.zcraft.ostella.db.ScoreStore;
 import xyz.zcraft.ostella.db.SetMetaStore;
-import xyz.zcraft.ostella.network.OsuAPI;
 import xyz.zcraft.osu.model.BeatmapExtended;
 import xyz.zcraft.osu.model.Beatmapset;
 import xyz.zcraft.osu.model.Score;
@@ -133,8 +134,21 @@ public class CacheService {
     }
 
     private static void cacheBeatmapFile(long id, Path beatmapPath) throws IOException {
-        Files.deleteIfExists(beatmapPath);
-        Files.write(beatmapPath, executor.enqueueAsync(() -> OsuAPI.getBeatmapBytes(id)).join());
+        byte[] bytes = executor.enqueueAsync(() -> OsuApi.getBeatmapBytes(id)).join();
+        if (bytes == null || bytes.length == 0) {
+            throw new IOException("Empty beatmap bytes for " + id);
+        }
+        Path temp = Files.createTempFile(beatmapPath.getParent(), id + "-", ".osu.tmp");
+        try {
+            Files.write(temp, bytes);
+            try {
+                Files.move(temp, beatmapPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, beatmapPath, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 
     @NotNull
@@ -173,11 +187,11 @@ public class CacheService {
     }
 
     private static boolean cacheImage(String fileName, String url) throws IOException {
-        final byte[] imageBytes = OsuAPI.getImageBytes(url);
+        final byte[] imageBytes = OsuApi.getImageBytes(url);
         if (imageBytes == null) {
             return false;
         }
-        if (Files.exists(REPLAY_CACHE.resolve(fileName))) {
+        if (Files.exists(IMAGE_CACHE.resolve(fileName))) {
             Files.deleteIfExists(IMAGE_CACHE.resolve(fileName));
         }
         Files.write(IMAGE_CACHE.resolve(fileName), imageBytes);
@@ -318,7 +332,7 @@ public class CacheService {
                     .GET()
                     .build();
 
-            xyz.zcraft.ostella.network.ApiActivity.checkBackground();
+            ApiActivity.checkBackground();
             HttpResponse<InputStream> fileResponse = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
 
             if (fileResponse.statusCode() == 200) {
@@ -347,7 +361,7 @@ public class CacheService {
                     .GET()
                     .build();
 
-            xyz.zcraft.ostella.network.ApiActivity.checkBackground();
+            ApiActivity.checkBackground();
             HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
 
             if (response.statusCode() == 301 || response.statusCode() == 302) {
@@ -366,7 +380,7 @@ public class CacheService {
                         .GET()
                         .build();
 
-                xyz.zcraft.ostella.network.ApiActivity.checkBackground();
+                ApiActivity.checkBackground();
                 HttpResponse<InputStream> fileResponse = client.send(actualDownloadRequest, HttpResponse.BodyHandlers.ofInputStream());
 
                 if (fileResponse.statusCode() == 200) {
@@ -397,7 +411,7 @@ public class CacheService {
 
         LOG.debug("Getting replay {}", id);
 
-        Files.write(replayPath, OsuAPI.getReplayBytes(tokenData, id));
+        Files.write(replayPath, OsuApi.getReplayBytes(tokenData, id));
 
         LOG.debug("Replay {} is ready", id);
 
@@ -447,19 +461,19 @@ public class CacheService {
                 }
                 case BEATMAPSET_JSON -> {
                     if (getBeatmapsetJsonCache(id).isEmpty()) {
-                        var value = OsuAPI.getBeatmapset(token, id);
+                        var value = OsuApi.getBeatmapset(token, id);
                         if (value != null) cacheBeatmapsetJson(value);
                     }
                 }
                 case SCORE_JSON -> {
                     if (getScoreJsonCache(id).isEmpty()) {
-                        var value = OsuAPI.getScore(token, id);
+                        var value = OsuApi.getScore(token, id);
                         if (value != null) cacheScoreJson(value);
                     }
                 }
                 case BEATMAP_JSON -> {
                     if (getBeatmapJsonCache(id).isEmpty()) {
-                        var value = OsuAPI.getBeatmap(token, id);
+                        var value = OsuApi.getBeatmap(token, id);
                         if (value != null) publishPrefetch(BEATMAP_JSON_CACHE.resolve(id + ".json"),
                                 GSON.toJson(value).getBytes(StandardCharsets.UTF_8));
                     }
@@ -467,7 +481,7 @@ public class CacheService {
                 case BEATMAP -> {
                     Path path = beatmapCachePath(id);
                     if (!Files.exists(path)) {
-                        byte[] bytes = OsuAPI.getBeatmapBytes(id);
+                        byte[] bytes = OsuApi.getBeatmapBytes(id);
                         if (bytes != null) publishPrefetch(path, bytes);
                     }
                 }
@@ -693,9 +707,9 @@ public class CacheService {
                 ));
             }
             switch (type) {
-                case "SCORE" -> cacheScoreJson(OsuAPI.getScore(tokenData, request.id()));
-                case "BEATMAP-JSON" -> cacheBeatmapJson(OsuAPI.getBeatmap(tokenData, request.id()));
-                case "BEATMAPSET-JSON" -> cacheBeatmapsetJson(OsuAPI.getBeatmapset(tokenData, request.id()));
+                case "SCORE" -> cacheScoreJson(OsuApi.getScore(tokenData, request.id()));
+                case "BEATMAP-JSON" -> cacheBeatmapJson(OsuApi.getBeatmap(tokenData, request.id()));
+                case "BEATMAPSET-JSON" -> cacheBeatmapsetJson(OsuApi.getBeatmapset(tokenData, request.id()));
                 case "BEATMAP" -> getBeatmapPath(request.id(), true);
                 case "BEATMAPSET" -> getBeatmapsetArchivePath(request.id());
                 case "REPLAY" -> getReplayBlocking(tokenData, request.id());

@@ -1,4 +1,4 @@
-package xyz.zcraft.ostella.data;
+package xyz.zcraft.ostella.data.score;
 
 import xyz.zcraft.ostella.db.ScoreStore;
 import xyz.zcraft.osu.model.Mod;

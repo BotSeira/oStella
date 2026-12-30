@@ -1,7 +1,7 @@
 package xyz.zcraft.ostella.util;
 
 import lombok.Setter;
-import xyz.zcraft.ostella.data.ScoreChange;
+import xyz.zcraft.ostella.data.score.ScoreChange;
 import xyz.zcraft.osu.model.User;
 import xyz.zcraft.osu.model.UserExtended;
 
@@ -137,7 +137,7 @@ public class Users {
     }
 
     public static String formatAccuracy(Number value) {
-        return value == null ? "--" : String.format(Locale.US, "%.2f%%", value.doubleValue());
+        return value == null ? "--" : String.format(Locale.US, "%.2f%%", value.doubleValue() * 100);
     }
 
     public static String formatPlayTime(Number seconds) {

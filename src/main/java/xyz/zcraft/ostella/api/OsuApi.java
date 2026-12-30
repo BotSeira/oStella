@@ -1,15 +1,19 @@
-package xyz.zcraft.ostella.network;
+package xyz.zcraft.ostella.api;
 
 import com.google.gson.*;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import xyz.zcraft.ostella.config.AppConfig;
-import xyz.zcraft.ostella.data.MultiplayerRoomScore;
-import xyz.zcraft.ostella.data.ScoreType;
+import xyz.zcraft.ostella.config.ConfiguredProxy;
 import xyz.zcraft.ostella.data.TokenData;
+import xyz.zcraft.ostella.data.mp.MultiplayerRoomScore;
+import xyz.zcraft.ostella.data.score.ScoreFilter;
+import xyz.zcraft.ostella.data.score.ScoreType;
 import xyz.zcraft.ostella.db.SetMetaStore;
+import xyz.zcraft.ostella.db.UserStatisticsStore;
 import xyz.zcraft.ostella.db.data.UserStatRecord;
 import xyz.zcraft.ostella.exception.ApiException;
+import xyz.zcraft.ostella.network.ErrorCode;
 import xyz.zcraft.ostella.service.CacheService;
 import xyz.zcraft.osu.model.*;
 import xyz.zcraft.osu.model.multiplayer.Match;
@@ -27,43 +31,45 @@ import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
-public class OsuAPI {
+public class OsuApi {
     public static final int MAX_USER_SCORES_LIMIT = 200;
-    private static final Logger LOG = LogManager.getLogger(OsuAPI.class);
-    private static final HttpClient CLIENT = HttpClient.newBuilder().build();
+    private static final Logger LOG = LogManager.getLogger(OsuApi.class);
+    private static volatile HttpClient client = HttpClient.newBuilder().build();
     private static final String BASE_URL = "https://osu.ppy.sh/api/v2";
     private static final Gson GSON = new Gson();
     private static final int USER_SCORES_PAGE_LIMIT = 100;
     private static final CopyOnWriteArrayList<Consumer<UserStatRecord>> USER_STAT_OBSERVERS = new CopyOnWriteArrayList<>();
 
-    public static Runnable addUserStatObserver(Consumer<UserStatRecord> observer) {
-        USER_STAT_OBSERVERS.add(observer);
-        return () -> USER_STAT_OBSERVERS.remove(observer);
+    public static void setProxy(ConfiguredProxy proxy) {
+        if (client != null && !client.isTerminated()) {
+            try {
+                client.close();
+            } catch (Exception e) {
+                LOG.error("Error closing old HTTP client", e);
+            }
+        }
+
+        client = HttpClient.newBuilder().proxy(proxy.getProxy()).build();
     }
 
     private static void observeUser(User user) {
-        if (ApiActivity.isBackground() || USER_STAT_OBSERVERS.isEmpty()) return;
-        final var sample = UserStatRecord.from(user);
-        for (var observer : USER_STAT_OBSERVERS) {
-            try {
-                observer.accept(sample);
-            } catch (RuntimeException e) {
-                LOG.warn("Unable to collect whatif sample", e);
-            }
-        }
+        if (user == null || ApiActivity.isBackground()) return;
+        final UserStatRecord record = UserStatRecord.from(user);
+        UserStatisticsStore.updateStat(record);
+        UserStatisticsStore.recordHistory(record);
     }
 
     private static <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler)
             throws IOException, InterruptedException {
         if (ApiActivity.isBackground()) {
             ApiActivity.checkBackground();
-            HttpRequest bounded = HttpRequest.newBuilder(request, (name, value) -> true)
+            HttpRequest bounded = HttpRequest.newBuilder(request, (_, _) -> true)
                     .timeout(Duration.ofSeconds(30)).build();
-            return CLIENT.send(bounded, handler);
+            return client.send(bounded, handler);
         }
         ApiActivity.begin();
         try {
-            return CLIENT.send(request, handler);
+            return client.send(request, handler);
         } finally {
             ApiActivity.end();
         }
@@ -84,9 +90,18 @@ public class OsuAPI {
                     .header("Accept", "application/json")
                     .build();
 
-            final String body = send(request, HttpResponse.BodyHandlers.ofString()).body();
-
-            final JsonObject asJsonObject = JsonParser.parseString(body).getAsJsonObject();
+            final HttpResponse<String> response = send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() >= 400) {
+                throw new ApiException(ErrorCode.TOKEN_FETCH_FAILED, "osu! OAuth returned status " + response.statusCode());
+            }
+            final JsonElement parsed = JsonParser.parseString(response.body());
+            if (parsed == null || !parsed.isJsonObject()) {
+                throw new ApiException(ErrorCode.TOKEN_FETCH_FAILED, "Invalid token response JSON");
+            }
+            final JsonObject asJsonObject = parsed.getAsJsonObject();
+            if (!asJsonObject.has("access_token") || !asJsonObject.has("expires_in")) {
+                throw new ApiException(ErrorCode.TOKEN_FETCH_FAILED, "Missing token fields in response");
+            }
             return new TokenData(
                     asJsonObject.get("access_token").getAsString(),
                     System.currentTimeMillis(),
@@ -105,9 +120,16 @@ public class OsuAPI {
                     .GET()
                     .build();
 
-            final String body = send(request, HttpResponse.BodyHandlers.ofString()).body();
-
-            if (JsonParser.parseString(body).getAsJsonObject().has("error")) {
+            final HttpResponse<String> response = send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 404) {
+                return null;
+            }
+            if (response.statusCode() >= 400) {
+                throw new ApiException(ErrorCode.SCORE_FETCH_FAILED, "osu! API returned status " + response.statusCode() + " for score " + scoreId);
+            }
+            final String body = response.body();
+            final JsonElement parsed = JsonParser.parseString(body);
+            if (parsed == null || !parsed.isJsonObject() || parsed.getAsJsonObject().has("error")) {
                 return null;
             }
 
@@ -122,6 +144,7 @@ public class OsuAPI {
 
             return score;
         } catch (JsonSyntaxException | InterruptedException | IOException e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new ApiException(ErrorCode.SCORE_FETCH_FAILED, "Failed to get score id " + scoreId, e);
         }
     }
@@ -134,9 +157,16 @@ public class OsuAPI {
                     .GET()
                     .build();
 
-            final String body = send(request, HttpResponse.BodyHandlers.ofString()).body();
-
-            if (JsonParser.parseString(body).getAsJsonObject().has("error")) {
+            final HttpResponse<String> response = send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 404) {
+                return null;
+            }
+            if (response.statusCode() >= 400) {
+                throw new ApiException(ErrorCode.SCORE_FETCH_FAILED, "osu! API returned status " + response.statusCode() + " for legacy score " + legacyScoreId);
+            }
+            final String body = response.body();
+            final JsonElement parsed = JsonParser.parseString(body);
+            if (parsed == null || !parsed.isJsonObject() || parsed.getAsJsonObject().has("error")) {
                 return null;
             }
 
@@ -144,6 +174,7 @@ public class OsuAPI {
 
             return GSON.fromJson(body, Score.class);
         } catch (JsonSyntaxException | InterruptedException | IOException e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new ApiException(ErrorCode.SCORE_FETCH_FAILED, "Failed to get score id " + legacyScoreId, e);
         }
     }
@@ -184,7 +215,9 @@ public class OsuAPI {
                 JsonArray pageScores = JsonParser.parseString(send.body()).getAsJsonArray();
                 for (JsonElement element : pageScores) {
                     final Score score = GSON.fromJson(element, Score.class);
-                    score.getBeatmap().setBeatmapset(score.getBeatmapset());
+                    if (score.getBeatmap() != null) {
+                        score.getBeatmap().setBeatmapset(score.getBeatmapset());
+                    }
                     scores.add(score);
                 }
 
@@ -233,7 +266,7 @@ public class OsuAPI {
         try {
             var requestedMods = ModSettings.parse(mods);
             if (requestedMods.stream().anyMatch(mod -> mod.getSettings() != null && !mod.getSettings().isEmpty())) {
-                var filter = xyz.zcraft.ostella.data.ScoreFilter.parse("mod~" + ModSettings.format(requestedMods),
+                var filter = ScoreFilter.parse("mod~" + ModSettings.format(requestedMods),
                         (id) -> {
                             try {
                                 return CacheService.getReplayBlocking(tokenData, id);
@@ -262,14 +295,26 @@ public class OsuAPI {
                     .GET()
                     .build();
 
-            final String body = send(request, HttpResponse.BodyHandlers.ofString()).body();
-
-            if (JsonParser.parseString(body).getAsJsonObject().has("error")) {
+            final HttpResponse<String> httpResponse = send(request, HttpResponse.BodyHandlers.ofString());
+            if (httpResponse.statusCode() == 404) {
+                return null;
+            }
+            if (httpResponse.statusCode() >= 400) {
+                throw new ApiException(ErrorCode.SCORE_FETCH_FAILED, "osu! API returned status " + httpResponse.statusCode() + " for beatmap " + beatmapId + " score");
+            }
+            final String body = httpResponse.body();
+            final JsonElement parsed = JsonParser.parseString(body);
+            if (parsed == null || !parsed.isJsonObject()) {
+                return null;
+            }
+            final JsonObject obj = parsed.getAsJsonObject();
+            if (obj.has("error") || !obj.has("score") || !obj.get("score").isJsonObject()) {
                 return null;
             }
 
-            return GSON.fromJson(JsonParser.parseString(body).getAsJsonObject().get("score").getAsJsonObject(), Score.class);
+            return GSON.fromJson(obj.get("score").getAsJsonObject(), Score.class);
         } catch (JsonSyntaxException | InterruptedException | IOException e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new ApiException(ErrorCode.SCORE_FETCH_FAILED, "Failed to fetch scores for " + uid + " on beatmap " + beatmapId, e);
         }
     }
@@ -279,11 +324,21 @@ public class OsuAPI {
         try {
             final String url = "/beatmaps/%s/scores/users/%s/all?ruleset=osu&legacy_only=0";
             var request = newRequestBuilder(tokenData, url.formatted(beatmapId, uid)).GET().build();
-            var response = JsonParser.parseString(send(request, HttpResponse.BodyHandlers.ofString()).body()).getAsJsonObject();
-            if (!response.has("scores")) return null;
+            var httpResponse = send(request, HttpResponse.BodyHandlers.ofString());
+            if (httpResponse.statusCode() == 404) {
+                return List.of();
+            }
+            if (httpResponse.statusCode() >= 400) {
+                throw new ApiException(ErrorCode.SCORE_FETCH_FAILED, "osu! API returned status " + httpResponse.statusCode() + " for beatmap " + beatmapId + " scores");
+            }
+            var parsed = JsonParser.parseString(httpResponse.body());
+            if (parsed == null || !parsed.isJsonObject()) return List.of();
+            var response = parsed.getAsJsonObject();
+            if (!response.has("scores") || !response.get("scores").isJsonArray()) return null;
             return response.getAsJsonArray("scores").asList().stream()
                     .map(value -> GSON.fromJson(value, Score.class)).toList();
         } catch (JsonSyntaxException | InterruptedException | IOException e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new ApiException(ErrorCode.SCORE_FETCH_FAILED, "Failed to fetch scores for " + uid + " on beatmap " + beatmapId, e);
         }
     }
@@ -422,10 +477,18 @@ public class OsuAPI {
 
             final String body = response.body();
 
-            final JsonArray users = JsonParser.parseString(body).getAsJsonObject().get("users").getAsJsonArray();
+            final JsonElement parsed = JsonParser.parseString(body);
+            if (parsed == null || !parsed.isJsonObject()) {
+                return List.of();
+            }
+            final JsonElement usersElem = parsed.getAsJsonObject().get("users");
+            if (usersElem == null || !usersElem.isJsonArray()) {
+                return List.of();
+            }
+            final JsonArray users = usersElem.getAsJsonArray();
             final LinkedList<User> userList = new LinkedList<>();
             users.forEach(u -> userList.add(GSON.fromJson(u, User.class)));
-            userList.forEach(OsuAPI::observeUser);
+            userList.forEach(OsuApi::observeUser);
             return userList;
         } catch (IOException | InterruptedException e) {
             throw new ApiException(ErrorCode.USER_FETCH_FAILED, "Failed to get users with ids " + uids, e);
@@ -1014,7 +1077,10 @@ public class OsuAPI {
 
             HttpResponse<Void> response = send(request, HttpResponse.BodyHandlers.discarding());
             return response.statusCode() == 200;
-        } catch (InterruptedException | IOException e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (IOException e) {
             return false;
         }
     }

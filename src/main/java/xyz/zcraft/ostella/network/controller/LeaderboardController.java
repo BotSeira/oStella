@@ -3,12 +3,12 @@ package xyz.zcraft.ostella.network.controller;
 import com.google.gson.Gson;
 import io.javalin.http.Context;
 import org.jetbrains.annotations.NotNull;
-import xyz.zcraft.ostella.data.ScoreRecord;
+import xyz.zcraft.ostella.api.OsuApi;
+import xyz.zcraft.ostella.data.score.ScoreRecord;
 import xyz.zcraft.ostella.db.ScoreStore;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.ErrorCode;
 import xyz.zcraft.ostella.network.ImageResponse;
-import xyz.zcraft.ostella.network.OsuAPI;
 import xyz.zcraft.ostella.network.Router;
 import xyz.zcraft.ostella.service.AsyncService;
 import xyz.zcraft.ostella.service.CacheService;
@@ -17,10 +17,8 @@ import xyz.zcraft.ostella.util.TokenManager;
 import xyz.zcraft.osu.model.BeatmapExtended;
 import xyz.zcraft.osu.model.Score;
 import xyz.zcraft.osu.model.User;
+import xyz.zcraft.osu.parser.BeatmapAnalyzer;
 import xyz.zcraft.osu.parser.BeatmapParser;
-import xyz.zcraft.osu.parser.OsuParser;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
-import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
 import xyz.zcraft.osu.parser.exception.ParseException;
 
@@ -51,8 +49,8 @@ public class LeaderboardController {
         final long m = requirePathLong(context, "beatmapId");
         final LeaderboardRequest leaderboardRequest = GSON.fromJson(context.body(), LeaderboardRequest.class);
 
-        if (leaderboardRequest.uids() == null || leaderboardRequest.uids().isEmpty()) {
-            throw new IllegalArgumentException("No user provided");
+        if (leaderboardRequest == null || leaderboardRequest.uids() == null || leaderboardRequest.uids().isEmpty()) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "No user provided");
         }
 
         final boolean doUpdate = optionalBoolean(context, "update", false);
@@ -62,11 +60,11 @@ public class LeaderboardController {
         if (doUpdate) {
             context.future(() -> getPlacementsAsync(leaderboardRequest.uids(), m)
                     .thenApply(p -> {
-                        p.sort((a, b) -> Double.compare(b.getPp(), a.getPp()));
+                        p.sort(Comparator.comparing(Score::getPp, Comparator.nullsLast(Comparator.reverseOrder())));
                         return p;
                     })
                     .thenCompose(scores ->
-                            executor.enqueueAsync(() -> OsuAPI.getBeatmap(tokenManager.getTokenData(), m))
+                            executor.enqueueAsync(() -> OsuApi.getBeatmap(tokenManager.getTokenData(), m))
                                     .thenApply(beatmap -> {
                                         if (beatmap == null) throw new ApiException(ErrorCode.NO_BEATMAP_FOUND);
                                         ScoreStore.upsertScores(scores);
@@ -76,7 +74,7 @@ public class LeaderboardController {
                             this::renderMapLeaderboard, renderer.getRenderExecutor())));
         } else {
             context.future(() -> executor
-                    .enqueueAsync(() -> OsuAPI.getBeatmap(tokenManager.getTokenData(), m))
+                    .enqueueAsync(() -> OsuApi.getBeatmap(tokenManager.getTokenData(), m))
                     .thenCompose(beatmap -> {
                         if (beatmap == null) throw new ApiException(ErrorCode.NO_BEATMAP_FOUND);
 
@@ -89,20 +87,36 @@ public class LeaderboardController {
 
                         final Map<Long, Score> userScores = new HashMap<>();
                         scoresRaw.forEach(score -> {
-                            if (userScores.get(score.getUserId()) == null
-                                    || userScores.get(score.getUserId()).getPp() < score.getPp()) {
+                            Score existing = userScores.get(score.getUserId());
+                            double existingPp = existing == null || existing.getPp() == null ? Double.NEGATIVE_INFINITY : existing.getPp();
+                            double scorePp = score.getPp() == null ? Double.NEGATIVE_INFINITY : score.getPp();
+                            if (existing == null || existingPp < scorePp) {
                                 userScores.put(score.getUserId(), score);
                             }
                         });
 
                         final List<Score> scores = userScores.values().stream().toList();
+                        if (scores.isEmpty()) {
+                            return CompletableFuture.completedFuture(new MapLeaderboardData(beatmap, List.of()));
+                        }
 
-                        return executor.enqueueAsync(() -> OsuAPI.getUsers(tokenManager.getTokenData(), scores.stream().map(Score::getUserId).toList()))
-                                .thenApply(users -> users.stream().collect(Collectors.toMap(User::getId, user -> user)))
+                        List<Long> userIds = scores.stream().map(Score::getUserId).filter(Objects::nonNull).distinct().toList();
+                        List<CompletableFuture<List<User>>> userFutures = new ArrayList<>();
+                        for (int i = 0; i < userIds.size(); i += 50) {
+                            List<Long> sub = userIds.subList(i, Math.min(i + 50, userIds.size()));
+                            userFutures.add(executor.enqueueAsync(() -> OsuApi.getUsers(tokenManager.getTokenData(), sub)));
+                        }
+
+                        return CompletableFuture.allOf(userFutures.toArray(new CompletableFuture[0]))
+                                .thenApply(_ -> userFutures.stream()
+                                        .map(CompletableFuture::join)
+                                        .filter(Objects::nonNull)
+                                        .flatMap(List::stream)
+                                        .collect(Collectors.toMap(User::getId, user -> user, (a, b) -> a)))
                                 .thenApply(usersMap -> scores
                                         .stream()
                                         .peek(s -> s.setUser(usersMap.get(s.getUserId())))
-                                        .sorted(Comparator.comparing(Score::getPp).reversed())
+                                        .sorted(Comparator.comparing(Score::getPp, Comparator.nullsLast(Comparator.reverseOrder())))
                                         .toList())
                                 .thenApply(scoresSorted -> new MapLeaderboardData(beatmap, scoresSorted));
                     })
@@ -114,9 +128,9 @@ public class LeaderboardController {
         BeatmapExtended beatmap = data.beatmap();
         Path beatmapPath = CacheService.getBeatmapPath(beatmap.getId());
         try {
-            final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(beatmapPath);
-            final DiffSpec diffSpecForMap = OsuParser.getDiffSpecForMap(osuBeatmap, "");
-            return renderer.renderMapLeaderboard(beatmap, data.scores(), diffSpecForMap.getPpSS());
+            final var osuBeatmap = BeatmapParser.parseBeatmap(beatmapPath);
+            final var specs = BeatmapAnalyzer.calculateProperties(osuBeatmap, "");
+            return renderer.renderMapLeaderboard(beatmap, data.scores(), specs.pp().ss());
         } catch (ParseException | AnalyzeException e) {
             throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, "Failed to calculate difficulty", e);
         }
@@ -124,7 +138,7 @@ public class LeaderboardController {
 
     private CompletableFuture<LinkedList<Score>> getPlacementsAsync(List<Long> u, long id) {
         List<CompletableFuture<Score>> placementFutures = u.stream().map(
-                s -> executor.enqueueAsync(() -> OsuAPI.getUserBeatmapScore(tokenManager.getTokenData(), s, id))
+                s -> executor.enqueueAsync(() -> OsuApi.getUserBeatmapScore(tokenManager.getTokenData(), s, id))
         ).toList();
 
         CompletableFuture<?>[] futuresArray = placementFutures.toArray(new CompletableFuture[0]);
@@ -140,6 +154,9 @@ public class LeaderboardController {
 
     public void getLeaderboard(@NotNull Context context) {
         final LeaderboardRequest leaderboardRequest = GSON.fromJson(context.body(), LeaderboardRequest.class);
+        if (leaderboardRequest == null || leaderboardRequest.uids() == null || leaderboardRequest.uids().isEmpty()) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "No user provided");
+        }
         final List<Long> ids = leaderboardRequest.uids();
 
         List<CompletableFuture<List<User>>> futures = new ArrayList<>();
@@ -148,7 +165,7 @@ public class LeaderboardController {
             final List<Long> subList = ids.subList(i, Math.min(i + 50, ids.size()));
 
             futures.add(executor.enqueueAsync(() ->
-                    OsuAPI.getUsers(tokenManager.getTokenData(), subList)
+                    OsuApi.getUsers(tokenManager.getTokenData(), subList)
             ));
         }
 

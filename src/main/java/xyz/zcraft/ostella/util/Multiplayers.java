@@ -1,6 +1,6 @@
 package xyz.zcraft.ostella.util;
 
-import xyz.zcraft.ostella.data.MultiplayerResultData;
+import xyz.zcraft.ostella.data.mp.MultiplayerResultData;
 
 public class Multiplayers {
     public static int getLeftLoseIndicatorCount(MultiplayerResultData result) {

@@ -77,23 +77,23 @@ public final class ReplayService implements Closeable {
     }
 
     public QueuedJob queueRender(long scoreId, Path replay, long beatmapsetId, Path beatmapset,
-                                 double start, double end, boolean obscured, QqUploadRequest qqUpload, String skinName) {
+                                 double start, double end, boolean obscured, QqUploadRequest qqUpload, JsonObject renderConfig) {
         return upload("single", null, beatmapsetId, beatmapset,
-                List.of(new ReplayInput(scoreId, replay)), start, end, "", obscured, qqUpload, skinName);
+                List.of(new ReplayInput(scoreId, replay)), start, end, "", obscured, qqUpload, renderConfig);
     }
 
     public QueuedJob queueRenderShowcase(String beatmapId, long beatmapsetId,
                                          List<ReplayInput> replays, Path beatmapset,
-                                         QqUploadRequest qqUpload, String skinName) {
+                                         QqUploadRequest qqUpload, JsonObject renderConfig) {
         return upload("showcase", beatmapId, beatmapsetId, beatmapset,
-                replays, Double.NaN, Double.NaN, "", false, qqUpload, skinName);
+                replays, Double.NaN, Double.NaN, "", false, qqUpload, renderConfig);
     }
 
     public QueuedJob queueRenderPreview(long beatmapId, long beatmapsetId, Path beatmapset,
                                         double start, double end, String mods,
-                                        QqUploadRequest qqUpload, String skinName) {
+                                        QqUploadRequest qqUpload, JsonObject renderConfig) {
         return upload("autoplay", String.valueOf(beatmapId), beatmapsetId, beatmapset,
-                List.of(), start, end, mods, false, qqUpload, skinName);
+                List.of(), start, end, mods, false, qqUpload, renderConfig);
     }
 
     public JobProgress getJobProgress(String jobId) {
@@ -404,7 +404,7 @@ public final class ReplayService implements Closeable {
     private QueuedJob upload(String mode, String beatmapId, long beatmapsetId, Path beatmapset,
                              List<ReplayInput> replays,
                              double start, double end, String mods,
-                             boolean obscured, QqUploadRequest qqUpload, String skinName) {
+                             boolean obscured, QqUploadRequest qqUpload, JsonObject renderConfig) {
         try {
             byte[] danserConfig = buildDanserConfig(obscured);
             List<WorkerStatus> idleWorkers = new ArrayList<>();
@@ -423,10 +423,11 @@ public final class ReplayService implements Closeable {
             for (WorkerStatus candidate : candidates) {
                 try {
                     QueuedJob queued = uploadToWorker(candidate.worker(), mode, beatmapId,
-                            beatmapsetId, beatmapset, replays, start, end, mods, qqUpload, danserConfig, skinName);
+                            beatmapsetId, beatmapset, replays, start, end, mods, qqUpload, danserConfig, renderConfig);
                     jobWorkers.put(queued.id(), candidate.worker());
                     return queued;
                 } catch (ApiException e) {
+                    if (e.getErrorCode() == ErrorCode.ILLEGAL_ARGUMENT) throw e;
                     lastFailure = e;
                     if (e.getErrorCode() == ErrorCode.RENDER_QUEUE_FULL) {
                         fullWorkers++;
@@ -459,7 +460,7 @@ public final class ReplayService implements Closeable {
     private QueuedJob uploadToWorker(RendererWorker worker, String mode, String beatmapId,
                                      long beatmapsetId, Path beatmapset, List<ReplayInput> replays,
                                      double start, double end, String mods, QqUploadRequest qqUpload,
-                                     byte[] danserConfig, String skinName) throws IOException {
+                                     byte[] danserConfig, JsonObject renderConfig) throws IOException {
         List<Long> replayIds = replays.stream().map(ReplayInput::scoreId).toList();
         CacheStatus cacheStatus = getCacheStatus(worker, Set.of(beatmapsetId), new LinkedHashSet<>(replayIds));
         List<ReplayInput> missingReplays = replays.stream()
@@ -473,7 +474,7 @@ public final class ReplayService implements Closeable {
         multipart.text("replayUploadIds", GSON.toJson(
                 missingReplays.stream().map(ReplayInput::scoreId).toList()));
         if (beatmapId != null) multipart.text("beatmapId", beatmapId);
-        if (skinName != null) multipart.text("skin", skinName);
+        multipart.text("renderConfig", renderConfig.toString());
         if (!Double.isNaN(start)) multipart.text("start", String.valueOf(start));
         if (!Double.isNaN(end)) multipart.text("end", String.valueOf(end));
         if (mods != null && !mods.isBlank()) multipart.text("mods", mods);
@@ -493,6 +494,9 @@ public final class ReplayService implements Closeable {
                 .header("Content-Type", "multipart/form-data; boundary=" + multipart.boundary())
                 .POST(multipart.publisher())
                 .build());
+        if (response.statusCode() == 400) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid render request");
+        }
         if (response.statusCode() == 429) {
             throw new ApiException(ErrorCode.RENDER_QUEUE_FULL,
                     "Replay rendering queue is full on worker " + worker.uri());
@@ -638,6 +642,9 @@ public final class ReplayService implements Closeable {
 
     private List<RendererWorker> rotatedWorkers() {
         int size = workers.size();
+        if (size == 0) {
+            return List.of();
+        }
         int start = Math.floorMod(workerCursor.getAndIncrement(), size);
         List<RendererWorker> rotated = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {

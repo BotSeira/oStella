@@ -1,9 +1,9 @@
 package xyz.zcraft.ostella.service;
 
-import xyz.zcraft.ostella.data.ScoreId;
+import xyz.zcraft.ostella.api.OsuApi;
+import xyz.zcraft.ostella.data.score.ScoreId;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.ErrorCode;
-import xyz.zcraft.ostella.network.OsuAPI;
 import xyz.zcraft.ostella.network.Router;
 import xyz.zcraft.ostella.util.TokenManager;
 import xyz.zcraft.osu.model.*;
@@ -116,12 +116,12 @@ public final class LocalScoreService {
             throw new ApiException(ErrorCode.REPLAY_PARSE_FAILED, "Only osu!standard local replays are supported");
         }
 
-        BeatmapExtended beatmap = OsuAPI.getBeatmapByChecksum(tokenManager.getTokenData(), replay.beatmapHash());
+        BeatmapExtended beatmap = OsuApi.getBeatmapByChecksum(tokenManager.getTokenData(), replay.beatmapHash());
         if (beatmap == null) {
             throw new ApiException(ErrorCode.NO_BEATMAP_FOUND, "No online beatmap matches this replay");
         }
 
-        Beatmapset beatmapset = OsuAPI.getBeatmapset(tokenManager.getTokenData(), beatmap.getBeatmapsetId());
+        Beatmapset beatmapset = OsuApi.getBeatmapset(tokenManager.getTokenData(), beatmap.getBeatmapsetId());
         if (beatmapset == null) {
             throw new ApiException(ErrorCode.NO_BEATMAPSET_FOUND, "No beatmapset matches this replay");
         }
@@ -129,8 +129,8 @@ public final class LocalScoreService {
 
         ReplayInfo replayInfo = replay.replayInfo();
         User user = replayInfo != null && replayInfo.userId() != null && replayInfo.userId() > 0
-                ? OsuAPI.getUser(tokenManager.getTokenData(), replayInfo.userId())
-                : OsuAPI.getUser(tokenManager.getTokenData(), replay.playerName());
+                ? OsuApi.getUser(tokenManager.getTokenData(), replayInfo.userId())
+                : OsuApi.getUser(tokenManager.getTokenData(), replay.playerName());
         if (user == null) {
             user = fallbackUser(replay, replayInfo);
         }

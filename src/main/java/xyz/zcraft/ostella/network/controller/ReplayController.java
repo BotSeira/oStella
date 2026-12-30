@@ -7,11 +7,11 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NonNull;
+import xyz.zcraft.ostella.api.OsuApi;
 import xyz.zcraft.ostella.config.AppConfig;
-import xyz.zcraft.ostella.data.ScoreId;
+import xyz.zcraft.ostella.data.score.ScoreId;
 import xyz.zcraft.ostella.exception.ApiException;
 import xyz.zcraft.ostella.network.ErrorCode;
-import xyz.zcraft.ostella.network.OsuAPI;
 import xyz.zcraft.ostella.network.Response;
 import xyz.zcraft.ostella.network.Router;
 import xyz.zcraft.ostella.service.*;
@@ -170,27 +170,26 @@ public class ReplayController {
     }
 
     private CompletionStage<Void> finalizeReplay(@NotNull Context context, Score score,
-                                                 ReplayService.QqUploadRequest qqUpload, String skinName) {
+                                                 RenderBody request) {
         final double start = optionalDouble(context, "start");
         final double end = optionalDouble(context, "end");
         final boolean obscured = optionalBoolean(context, "obscured", false);
 
         Router.ensurePp(score);
 
-        return renderScoreForAsync(context, score, start, end, obscured, qqUpload, skinName);
+        return renderScoreForAsync(context, score, start, end, obscured, request);
     }
 
     public void queueReplayRenderOfId(@NotNull Context context) {
         long scoreId = requirePathScoreId(context, "scoreId");
-        final String skin = optionalString(context, "skin");
-        ReplayService.QqUploadRequest qqUpload = parseQqUpload(context);
+        RenderBody request = renderBody(context);
         context.future(() ->
                 router.getScore(scoreId).thenCompose(score -> {
                     if (score == null) {
                         throw new ApiException(ErrorCode.NO_SCORE_FOUND, "No score found for this ID!");
                     }
 
-                    return finalizeReplay(context, score, qqUpload, skin);
+                    return finalizeReplay(context, score, request);
                 })
         );
     }
@@ -206,8 +205,8 @@ public class ReplayController {
     public void renderShowcaseOfIds(@NotNull Context context) {
         if (replayService == null) return;
 
-        final ShowcaseRequest showcaseRequest = GSON.fromJson(context.body(), ShowcaseRequest.class);
-        final List<String> scoreIds = showcaseRequest.ids();
+        final RenderBody request = renderBody(context);
+        final List<String> scoreIds = request.requireIds();
 
         context.future(() -> {
             List<CompletableFuture<Score>> scoreFutures = scoreIds.stream()
@@ -215,17 +214,17 @@ public class ReplayController {
                     .map(router::getScore)
                     .toList();
 
-            return finalizeShowcase(context, scoreFutures, showcaseRequest.qqUpload());
+            return finalizeShowcase(context, scoreFutures, request);
         });
     }
 
     public void renderShowcaseOfUsers(@NotNull Context context) {
         if (replayService == null) return;
 
-        final ShowcaseRequest showcaseRequest = GSON.fromJson(context.body(), ShowcaseRequest.class);
+        final RenderBody request = renderBody(context);
 
         final long m = requirePathLong(context, "beatmapId");
-        final List<String> ids = showcaseRequest.ids();
+        final List<String> ids = request.requireIds();
 
         final Set<Long> scoreIds = new HashSet<>();
 
@@ -240,17 +239,21 @@ public class ReplayController {
                         if (id.startsWith("u")) {
                             return id.substring(1);
                         } else if (id.startsWith("@")) {
-                            return String.valueOf(executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), id.substring(1))).join().getId());
+                            var user = executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), id.substring(1))).join();
+                            if (user == null) {
+                                throw new ApiException(ErrorCode.NO_USER_FOUND, "User not found: " + id.substring(1));
+                            }
+                            return String.valueOf(user.getId());
                         }
                         return id;
                     })
                     .map(Long::parseLong)
-                    .map(userId -> executor.enqueueAsync(() -> OsuAPI.getUserBeatmapScore(tokenManager.getTokenData(), userId, m)))
+                    .map(userId -> executor.enqueueAsync(() -> OsuApi.getUserBeatmapScore(tokenManager.getTokenData(), userId, m)))
                     .toList());
 
             scoreFutures.addAll(scoreIds.stream().map(router::getScore).toList());
 
-            return finalizeShowcase(context, scoreFutures, showcaseRequest.qqUpload());
+            return finalizeShowcase(context, scoreFutures, request);
         });
     }
 
@@ -271,20 +274,15 @@ public class ReplayController {
             throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid preview time range");
         }
 
-        final String skin = optionalString(context, "skin");
-
-        final PreviewRequest request;
+        final RenderBody request = renderBody(context);
         final String mods;
         try {
-            request = context.body().isBlank()
-                    ? new PreviewRequest(null, null)
-                    : GSON.fromJson(context.body(), PreviewRequest.class);
-            mods = BeatmapPreviewService.normalizeMods(request == null ? null : request.mods());
+            mods = BeatmapPreviewService.normalizeMods(request.mods());
         } catch (RuntimeException e) {
             throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, e.getMessage(), e);
         }
 
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getBeatmap(tokenManager.getTokenData(), beatmapId))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getBeatmap(tokenManager.getTokenData(), beatmapId))
                 .thenCompose(beatmap -> executor.enqueueAsync(() -> {
                     if (beatmap == null) {
                         throw new ApiException(ErrorCode.NO_BEATMAP_FOUND, "No beatmap found");
@@ -311,7 +309,7 @@ public class ReplayController {
                         Path beatmapset = CacheService.getBeatmapsetArchivePath(beatmapsetId);
                         ReplayService.QueuedJob queued = replayService.queueRenderPreview(
                                 beatmapId, beatmapsetId, beatmapset, segment.start(), segment.end(), mods,
-                                request == null ? null : request.qqUpload(), skin
+                                request.qqUpload(), request.renderConfig()
                         );
 
                         JsonObject obj = new JsonObject();
@@ -344,7 +342,7 @@ public class ReplayController {
     @NonNull
     private CompletableFuture<?> finalizeShowcase(@NotNull Context context,
                                                   List<CompletableFuture<Score>> scoreFutures,
-                                                  ReplayService.QqUploadRequest qqUpload) {
+                                                  RenderBody request) {
         return CompletableFuture.allOf(
                         scoreFutures.toArray(new CompletableFuture<?>[0])
                 )
@@ -360,13 +358,13 @@ public class ReplayController {
                             .collect(Collectors.toCollection(LinkedList::new));
                 })
                 .thenCompose(validScores ->
-                        renderShowcaseForAsync(context, validScores, qqUpload)
+                        renderShowcaseForAsync(context, validScores, request)
                 );
     }
 
     private CompletableFuture<Void> renderScoreForAsync(@NotNull Context context, Score score, Double start,
                                                         Double end, boolean obscured,
-                                                        ReplayService.QqUploadRequest qqUpload, String skinName) {
+                                                        RenderBody request) {
         if (replayService == null) return CompletableFuture.completedFuture(null);
 
         if (!CacheService.hasReplayCache(score.getId()) && !score.getHasReplay()) {
@@ -391,8 +389,8 @@ public class ReplayController {
                     final ReplayService.QueuedJob queued =
                             replayService.queueRender(
                                     ScoreId.renderAssetId(score.getId()), replayPath,
-                                    score.getBeatmapset().getId(), beatmapset, start, end, obscured, qqUpload,
-                                    skinName
+                                    score.getBeatmapset().getId(), beatmapset, start, end, obscured,
+                                    request.qqUpload(), request.renderConfig()
                             );
 
                     score.getBeatmap().setBeatmapset(score.getBeatmapset());
@@ -412,7 +410,7 @@ public class ReplayController {
     }
 
     private CompletableFuture<Void> renderShowcaseForAsync(@NotNull Context context, LinkedList<Score> scores,
-                                                           ReplayService.QqUploadRequest qqUpload) {
+                                                           RenderBody request) {
         if (replayService == null) return CompletableFuture.completedFuture(null);
 
         if (scores.isEmpty()) {
@@ -422,13 +420,11 @@ public class ReplayController {
         final long beatmapId = scores.getFirst().getBeatmap().getId();
         final long beatmapsetId = scores.getFirst().getBeatmap().getBeatmapsetId();
 
-        final String skin = optionalString(context, "skin");
-
         CompletableFuture<Boolean> cacheFuture = executor.enqueueAsync(() ->
                 CacheService.cacheBeatmapsetFile(beatmapsetId));
 
         CompletableFuture<BeatmapExtended> beatmapFuture = executor.enqueueAsync(() ->
-                OsuAPI.getBeatmap(tokenManager.getTokenData(), beatmapId));
+                OsuApi.getBeatmap(tokenManager.getTokenData(), beatmapId));
 
         return CompletableFuture.allOf(cacheFuture, beatmapFuture).thenCompose(_ -> {
             if (!cacheFuture.join())
@@ -448,6 +444,9 @@ public class ReplayController {
                                 .map(CompletableFuture::join)
                                 .filter(Objects::nonNull)
                                 .collect(Collectors.toCollection(LinkedList::new));
+                        if (replays.isEmpty()) {
+                            throw new ApiException(ErrorCode.REPLAY_UNAVAILABLE, "No replays available for showcase!");
+                        }
 
                         final Path beatmapset;
                         try {
@@ -457,7 +456,8 @@ public class ReplayController {
                                     "Failed to prepare beatmapset for osuRenderer", e);
                         }
                         final ReplayService.QueuedJob queued = replayService.queueRenderShowcase(
-                                String.valueOf(beatmapId), beatmapsetId, replays, beatmapset, qqUpload, skin
+                                String.valueOf(beatmapId), beatmapsetId, replays, beatmapset,
+                                request.qqUpload(), request.renderConfig()
                         );
 
                         JsonObject obj = new JsonObject();
@@ -526,14 +526,16 @@ public class ReplayController {
             final byte[] bytes = ctx.bodyAsBytes();
             final OsuReplay osuReplay = ReplayParser.parseReplay(bytes);
 
-            Optional.of(osuReplay)
-                    .map(OsuReplay::replayInfo)
-                    .map(ReplayInfo::userId)
-                    .ifPresent(u -> {
-                        if (!u.equals(user)) {
-                            throw new ApiException(ErrorCode.NOT_SCORE_OWNER, "Score does not belong to the user");
-                        }
-                    });
+            if (user != null) {
+                Optional.of(osuReplay)
+                        .map(OsuReplay::replayInfo)
+                        .map(ReplayInfo::userId)
+                        .ifPresent(u -> {
+                            if (!u.equals(user)) {
+                                throw new ApiException(ErrorCode.NOT_SCORE_OWNER, "Score does not belong to the user");
+                            }
+                        });
+            }
 
             ctx.future(() -> executor.enqueueAsync(() -> storeUploadedReplay(osuReplay, bytes, user))
                     .thenAccept(uploaded -> {
@@ -561,13 +563,13 @@ public class ReplayController {
         Score onlineScore = null;
         if (replay.replayInfo() != null && replay.replayInfo().onlineId() != null
                 && replay.replayInfo().onlineId() > 0) {
-            onlineScore = OsuAPI.getScore(tokenManager.getTokenData(), replay.replayInfo().onlineId());
+            onlineScore = OsuApi.getScore(tokenManager.getTokenData(), replay.replayInfo().onlineId());
         } else if (replay.legacyScoreId() > 0) {
-            onlineScore = OsuAPI.getLegacyScore(tokenManager.getTokenData(), replay.legacyScoreId());
+            onlineScore = OsuApi.getLegacyScore(tokenManager.getTokenData(), replay.legacyScoreId());
         }
 
         if (onlineScore != null) {
-            if (!Objects.equals(onlineScore.getUserId(), user)) {
+            if (user != null && !Objects.equals(onlineScore.getUserId(), user)) {
                 throw new ApiException(ErrorCode.NOT_SCORE_OWNER, "Score does not belong to the user");
             }
             try {
@@ -582,18 +584,16 @@ public class ReplayController {
         return new UploadedReplay(local.id(), local.score());
     }
 
-    private ReplayService.QqUploadRequest parseQqUpload(Context context) {
-        if (context.body().isBlank()) {
-            return null;
-        }
+    private RenderBody renderBody(Context context) {
         try {
-            JsonObject body = GSON.fromJson(context.body(), JsonObject.class);
-            if (body == null || !body.has("qqUpload") || body.get("qqUpload").isJsonNull()) {
-                return null;
-            }
-            return GSON.fromJson(body.get("qqUpload"), ReplayService.QqUploadRequest.class);
+            RenderBody body = GSON.fromJson(context.body(), RenderBody.class);
+            if (body == null) body = new RenderBody(null, null, null, null);
+            JsonObject config = body.renderConfig() == null ? new JsonObject() : body.renderConfig();
+            String skin = optionalString(context, "skin");
+            if (!config.has("skin") && skin != null) config.addProperty("skin", skin);
+            return new RenderBody(body.ids(), body.mods(), body.qqUpload(), config);
         } catch (RuntimeException e) {
-            throw new IllegalArgumentException("Invalid qqUpload request", e);
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid render request", e);
         }
     }
 
@@ -604,9 +604,11 @@ public class ReplayController {
     private record UploadedReplay(String id, Score score) {
     }
 
-    public record ShowcaseRequest(List<String> ids, ReplayService.QqUploadRequest qqUpload) {
-    }
-
-    public record PreviewRequest(String mods, ReplayService.QqUploadRequest qqUpload) {
+    private record RenderBody(List<String> ids, String mods, ReplayService.QqUploadRequest qqUpload,
+                              JsonObject renderConfig) {
+        List<String> requireIds() {
+            if (ids == null || ids.isEmpty()) throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Missing ids");
+            return ids;
+        }
     }
 }

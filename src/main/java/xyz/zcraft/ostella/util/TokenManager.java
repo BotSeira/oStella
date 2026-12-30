@@ -3,9 +3,9 @@ package xyz.zcraft.ostella.util;
 import lombok.Getter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import xyz.zcraft.ostella.api.OsuApi;
 import xyz.zcraft.ostella.config.AppConfig;
 import xyz.zcraft.ostella.data.TokenData;
-import xyz.zcraft.ostella.network.OsuAPI;
 
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -62,7 +62,7 @@ public class TokenManager implements AutoCloseable {
 
     private synchronized void renewToken() {
         try {
-            this.tokenData = OsuAPI.getToken(conf);
+            this.tokenData = OsuApi.getToken(conf);
             LOG.info("Token renewed, expires in {}", tokenData.expiresIn());
         } catch (Exception e) {
             LOG.error("Failed to fetch new token. Will try again on next polling cycle.", e);
@@ -80,24 +80,28 @@ public class TokenManager implements AutoCloseable {
             if (closed.get()) {
                 throw new IllegalStateException("Token manager has been closed");
             }
+            boolean shouldSleep = false;
             synchronized (this) {
                 if (isValid()) {
                     break;
                 }
 
                 try {
-                    this.tokenData = OsuAPI.getToken(conf);
+                    this.tokenData = OsuApi.getToken(conf);
                     LOG.info("Startup token successfully acquired. Expires in {} seconds.", tokenData.expiresIn());
                     break;
                 } catch (Exception e) {
                     LOG.error("Failed to fetch token during startup. Retrying in 5 seconds...", e);
-                    try {
-                        //noinspection BusyWait
-                        Thread.sleep(5000L);
-                    } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                        throw new IllegalStateException("Startup interrupted while waiting for access token", ie);
-                    }
+                    shouldSleep = true;
+                }
+            }
+            if (shouldSleep) {
+                try {
+                    //noinspection BusyWait
+                    Thread.sleep(5000L);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Startup interrupted while waiting for access token", ie);
                 }
             }
         }

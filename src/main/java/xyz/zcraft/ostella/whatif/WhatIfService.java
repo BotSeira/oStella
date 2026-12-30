@@ -2,10 +2,10 @@ package xyz.zcraft.ostella.whatif;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import xyz.zcraft.ostella.api.ApiActivity;
+import xyz.zcraft.ostella.api.OsuApi;
 import xyz.zcraft.ostella.db.UserStatisticsStore;
 import xyz.zcraft.ostella.db.data.UserStatRecord;
-import xyz.zcraft.ostella.network.ApiActivity;
-import xyz.zcraft.ostella.network.OsuAPI;
 import xyz.zcraft.ostella.service.AsyncService;
 import xyz.zcraft.ostella.util.TokenManager;
 
@@ -58,7 +58,7 @@ public final class WhatIfService implements AutoCloseable {
             while (true) {
                 try {
                     if (requests.tryBackground(() -> tokens.isValid() && !Thread.currentThread().isInterrupted(), () -> {
-                        var fetched = OsuAPI.getUsers(tokens.getTokenData(), batch);
+                        var fetched = OsuApi.getUsers(tokens.getTokenData(), batch);
                         if (fetched == null) throw new IllegalStateException("Missing whatif users");
                         users.addAll(fetched);
                     })) break;
@@ -107,10 +107,6 @@ public final class WhatIfService implements AutoCloseable {
         if (executor instanceof ExecutorService worker) worker.shutdownNow();
     }
 
-    public synchronized void observe(UserStatRecord record) {
-        if (!closed && record != null && record.valid()) UserStatisticsStore.updateStat(record);
-    }
-
     public synchronized void maintain() {
         if (closed || !refreshing.compareAndSet(false, true)) return;
         try {
@@ -141,7 +137,10 @@ public final class WhatIfService implements AutoCloseable {
             var fetched = fetcher.apply(idsToRefresh).stream()
                     .filter(s -> s != null && s.valid() && idsToRefresh.contains(s.userId()))
                     .toList();
-            if (!closed) UserStatisticsStore.updateStat(fetched);
+            if (!closed) {
+                UserStatisticsStore.updateStats(fetched);
+                UserStatisticsStore.recordHistories(fetched);
+            }
         } catch (Exception e) {
             LOG.warn("Whatif update failed; retaining snapshot and pending samples: {}", e.getMessage());
         } finally {

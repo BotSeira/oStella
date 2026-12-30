@@ -9,12 +9,17 @@ import io.javalin.http.Context;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
-import xyz.zcraft.ostella.data.*;
+import xyz.zcraft.ostella.api.OsuApi;
+import xyz.zcraft.ostella.data.score.*;
 import xyz.zcraft.ostella.db.ScoreStore;
 import xyz.zcraft.ostella.exception.ApiException;
-import xyz.zcraft.ostella.network.*;
+import xyz.zcraft.ostella.network.ErrorCode;
+import xyz.zcraft.ostella.network.ImageResponse;
+import xyz.zcraft.ostella.network.Response;
+import xyz.zcraft.ostella.network.Router;
 import xyz.zcraft.ostella.service.AsyncService;
 import xyz.zcraft.ostella.service.CacheService;
+import xyz.zcraft.ostella.service.PpCalculatorService;
 import xyz.zcraft.ostella.service.RenderService;
 import xyz.zcraft.ostella.util.RequestUtil;
 import xyz.zcraft.ostella.util.Scores;
@@ -25,9 +30,11 @@ import xyz.zcraft.osu.parser.BeatmapAnalyzer;
 import xyz.zcraft.osu.parser.BeatmapParser;
 import xyz.zcraft.osu.parser.BeatmapPatternAnalyzer;
 import xyz.zcraft.osu.parser.OsuParser;
-import xyz.zcraft.osu.parser.data.beatmap.BeatmapAttributes;
+import xyz.zcraft.osu.parser.data.MapConditions;
+import xyz.zcraft.osu.parser.data.PerformanceAttributes;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapPatternAnalysis;
-import xyz.zcraft.osu.parser.data.beatmap.DiffSpec;
+import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
+import xyz.zcraft.osu.parser.data.beatmap.DifficultyAttributes;
 import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
 import xyz.zcraft.osu.parser.exception.ParseException;
@@ -66,12 +73,12 @@ public class ScoreController {
     }
 
     static int scoreLookupFetchLimit(int index, List<ScoreFilter> filters) {
-        return filters.isEmpty() ? index : OsuAPI.MAX_USER_SCORES_LIMIT;
+        return filters.isEmpty() ? index : OsuApi.MAX_USER_SCORES_LIMIT;
     }
 
     private static JsonObject mapScoreToJson(TargetScore targetScore) {
         final OsuBeatmap osuBeatmap;
-        final DiffSpec diffSpec;
+        final BeatmapSpecs diffSpec;
 
         final ScoreEntry entry = targetScore.entry();
         final Score score = entry.getScore();
@@ -79,7 +86,7 @@ public class ScoreController {
 
         try {
             osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(score.getBeatmapId()));
-            diffSpec = OsuParser.getDiffSpecForMods(osuBeatmap, score.getMods());
+            diffSpec = BeatmapAnalyzer.calculateProperties(osuBeatmap, score.getMods());
         } catch (Exception e) {
             throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
         }
@@ -88,31 +95,15 @@ public class ScoreController {
         result.add("user", GSON.toJsonTree(user));
         result.add("score", GSON.toJsonTree(score));
         result.addProperty("diff", "%.2f★ (CS %.2f / AR %.2f / OD %.2f / HP %.2f)".formatted(
-                diffSpec.getStar(),
-                diffSpec.getDifficulty().cs(),
-                diffSpec.getDifficulty().ar(),
-                diffSpec.getDifficulty().od(),
-                diffSpec.getDifficulty().hp()
+                diffSpec.difficulty().starRating(),
+                diffSpec.attributes().cs(),
+                diffSpec.attributes().ar(),
+                diffSpec.attributes().od(),
+                diffSpec.attributes().hp()
         ));
         result.addProperty("best_index", entry.getBestIndex());
         result.addProperty("pp_weight", score.getWeight() == null ? 0.0 : score.getWeight().getPercentage());
         return result;
-    }
-
-    private static double getArFactor(double ar) {
-        if (ar >= 8.25) {
-            return 0.0;
-        }
-
-        return 2.5 * (1.0 - Math.exp(-1.3 * (8.25 - ar)));
-    }
-
-    private static double getCsFactor(double cs) {
-        if (cs <= 8.0) {
-            return 0.0;
-        }
-
-        return Math.pow((cs - 8.0) / 4.0, 1.25);
     }
 
     private List<Score> applyFilters(List<Score> scores, List<ScoreFilter> filters) {
@@ -122,7 +113,7 @@ public class ScoreController {
         return scores.stream()
                 .filter(score -> filters.stream().allMatch(filter -> filter.matches(score, () -> {
                     final Long id = score.getBeatmapset().getId();
-                    final var beatmapset = executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), id)).join();
+                    final var beatmapset = executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), id)).join();
                     tryCache(beatmapset);
                     return beatmapset;
                 }, null)))
@@ -143,8 +134,12 @@ public class ScoreController {
 
     public void getScoreById(@NotNull Context context) {
         final long scoreId = requirePathScoreId(context, "scoreId");
+        context.future(() -> loadScore(context, scoreId, true)
+                .thenCompose(score -> ImageResponse.respond(context, score, this::renderScore, renderer.getRenderExecutor())));
+    }
 
-        context.future(() -> router.getScore(scoreId)
+    private CompletableFuture<Score> loadScore(Context context, long scoreId, boolean requireExtendedUser) {
+        return router.getScore(scoreId)
                 .thenApply(score -> {
                     if (score == null) throw new ApiException(ErrorCode.NO_SCORE_FOUND);
                     context.header("X-Beatmap-Id", String.valueOf(Scores.getBeatmapId(score)))
@@ -152,9 +147,9 @@ public class ScoreController {
                     return score;
                 })
                 .thenCompose(score -> {
-                    if (score.getUser() != null && score.getUser() instanceof UserExtended)
+                    if (score.getUser() != null && (!requireExtendedUser || score.getUser() instanceof UserExtended))
                         return CompletableFuture.completedFuture(score);
-                    return executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), score.getUserId()))
+                    return executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), score.getUserId()))
                             .thenApply(user -> {
                                 score.setUser(user);
                                 return score;
@@ -166,7 +161,7 @@ public class ScoreController {
                         score.setBeatmap(beatmapJsonCache.get());
                         return CompletableFuture.completedFuture(score);
                     }
-                    return executor.enqueueAsync(() -> OsuAPI.getBeatmap(tokenManager.getTokenData(), score.getBeatmapId()))
+                    return executor.enqueueAsync(() -> OsuApi.getBeatmap(tokenManager.getTokenData(), score.getBeatmapId()))
                             .thenApply(beatmap -> {
                                 score.setBeatmap(beatmap);
                                 CacheService.tryCache(beatmap);
@@ -179,24 +174,91 @@ public class ScoreController {
                         score.setBeatmapset(beatmapsetJsonCache.get());
                         return CompletableFuture.completedFuture(score);
                     }
-                    return executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), score.getBeatmap().getBeatmapsetId()))
+                    return executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), score.getBeatmap().getBeatmapsetId()))
                             .thenApply(beatmapset -> {
                                 score.setBeatmapset(beatmapset);
                                 tryCache(beatmapset);
                                 return score;
                             });
-                })
-                .thenCompose(score -> ImageResponse.respond(context, score, this::renderScore, renderer.getRenderExecutor())));
+                });
+    }
+
+    public void getReworkedScore(@NotNull Context context) {
+        final long scoreId = requirePathScoreId(context, "scoreId");
+        var calculators = router.calculators(context);
+
+        context.future(() -> loadScore(context, scoreId, false).thenCompose(score -> {
+            // simulate osu infers the 300 count from the entire map.
+            if ((score.getRulesetId() != null && score.getRulesetId() != 0) || Boolean.FALSE.equals(score.getPassed())) {
+                throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Only passed osu!standard scores can be simulated");
+            }
+            return executor.enqueueAsync(() -> CacheService.getBeatmapPath(Scores.getBeatmapId(score)))
+                    .thenCompose(path -> recalculate(context, score, path, calculators));
+        }));
+    }
+
+    private CompletableFuture<Void> recalculate(Context context, Score score, Path path, Router.Calculators calculators) {
+        final OsuBeatmap beatmap;
+        final CompletableFuture<Attributes> current;
+        try {
+            beatmap = BeatmapParser.parseBeatmap(path);
+            current = calculators.base() == null
+                    ? CompletableFuture.completedFuture(new Attributes(OsuParser.getBeatmapDiffAttr(beatmap, score.getMods()),
+                    OsuParser.getScorePerfAttr(score, beatmap)))
+                    : calculateScore(score, path, calculators.base());
+        } catch (ParseException e) {
+            throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
+        } catch (AnalyzeException e) {
+            throw new ApiException(ErrorCode.CALCULATION_FAILED, e);
+        }
+
+        return current.thenCombine(calculateScore(score, path, calculators.target()),
+                        (base, target) -> new ScoreComparison(score, calculators.label(),
+                                calculators.target().getDescription(), base, target))
+                .thenCompose(data -> ImageResponse.respond(context, data, comparison -> {
+                    try {
+                        return renderer.renderReworkedScore(comparison, BeatmapAnalyzer.calculateProperties(beatmap, score.getMods()));
+                    } catch (AnalyzeException e) {
+                        throw new ApiException(ErrorCode.CALCULATION_FAILED, e);
+                    }
+                }, renderer.getRenderExecutor()));
+    }
+
+    private CompletableFuture<Attributes> calculateScore(Score score, Path path, PpCalculatorService calculator) {
+        final long tickMisses = score.getStatistics().getOrDefault("large_tick_miss",
+                score.getMaximumStatistics() == null ? 0L : Scores.getSliderTickMax(score) - Scores.getSliderTick(score));
+        final long tailMisses = score.getStatistics().getOrDefault("slider_tail_miss",
+                score.getMaximumStatistics() == null ? 0L : Scores.getSliderEndMax(score) - Scores.getSliderEnd(score));
+        return calculator.enqueueScoreCalculation(path, score.getMods(), Math.toIntExact(score.getMaxCombo()),
+                        Math.toIntExact(Scores.getOkCount(score)), Math.toIntExact(Scores.getMehCount(score)),
+                        Math.toIntExact(Scores.getMissCount(score)), score.getAccuracy(),
+                        Math.toIntExact(Math.max(0, tickMisses)), Math.toIntExact(Math.max(0, tailMisses)))
+                .handle((result, error) -> {
+                    if (error != null) {
+                        LOG.error("Failed to recalculate score {} with {}", score.getId(), calculator.getName(), error);
+                        throw new ApiException(ErrorCode.CALCULATION_FAILED);
+                    }
+                    return new Attributes(result.difficultyAttributes(), result.performanceAttributes());
+                });
     }
 
     private byte[] renderScore(Score score) {
         try {
             final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(Scores.getBeatmapId(score)));
-            final DiffSpec diffSpec = OsuParser.getDiffSpecForMods(osuBeatmap, score.getMods());
+            final BeatmapSpecs diffSpec = BeatmapAnalyzer.calculateProperties(osuBeatmap, score.getMods());
 
             Double calPp = null;
+            Double ppFc = null;
             try {
                 calPp = OsuParser.estimatePp(score, osuBeatmap);
+                ppFc = OsuParser.getScoreAttributes(
+                        osuBeatmap,
+                        MapConditions.builder()
+                                .mods(ModSettings.format(score.getMods()))
+                                .accuracy(score.getAccuracy())
+                                .fc(true)
+                                .build()
+                ).performance().pp();
             } catch (AnalyzeException e) {
                 LOG.error("Failed to estimate pp for score id: {}", score.getId(), e);
             }
@@ -209,7 +271,7 @@ public class ScoreController {
 
             final boolean replayPresent = (score.getHasReplay() != null && score.getHasReplay()) || CacheService.hasReplayCache(score.getId());
 
-            return renderer.renderScore(score, diffSpec, calPp, replayPresent);
+            return renderer.renderScore(score, diffSpec, calPp, replayPresent, ppFc);
         } catch (ParseException e) {
             throw new ApiException(ErrorCode.BEATMAP_PARSE_FAILED, e);
         } catch (AnalyzeException e) {
@@ -230,17 +292,19 @@ public class ScoreController {
         final long u = requireLong(context, "u");
         final String mod = optionalString(context, "mod");
 
-        context.future(() -> executor.enqueueAsync(() -> OsuAPI.getUserBeatmapScore(tokenManager.getTokenData(), u, m, mod))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.getUserBeatmapScore(tokenManager.getTokenData(), u, m, mod))
                 .thenCompose(onlineScore -> {
                             final List<ScoreRecord> stored = ScoreStore.getScoresForUsers(m, List.of(u), ScoreStore.SortType.PP);
                             if (onlineScore == null && stored.isEmpty()) {
                                 throw new ApiException(ErrorCode.NO_SCORE_FOUND);
                             }
 
-                            stored.add(ScoreRecord.fromScore(onlineScore));
+                            if (onlineScore != null) {
+                                stored.add(ScoreRecord.fromScore(onlineScore));
+                            }
 
                             final ScoreRecord scoreRecord = stored.stream()
-                                    .max(Comparator.comparingDouble(ScoreRecord::pp))
+                                    .max(Comparator.comparing(ScoreRecord::pp, Comparator.nullsFirst(Comparator.naturalOrder())))
                                     .orElseThrow(() -> new ApiException(ErrorCode.NO_SCORE_FOUND));
 
                             return router.getScore(scoreRecord.scoreId())
@@ -289,11 +353,11 @@ public class ScoreController {
 
     public CompletableFuture<Score> getScoreFromBeatmapsetAsync(@NotNull Context context) {
         final long ms = requireLong(context, "ms");
-        final int i = requireInt(context, "i");
+        final int i = requirePositiveInt(context, "i");
         final long u = requireLong(context, "u");
         final String mod = optionalString(context, "mod");
 
-        return executor.enqueueAsync(() -> OsuAPI.getBeatmapset(tokenManager.getTokenData(), ms))
+        return executor.enqueueAsync(() -> OsuApi.getBeatmapset(tokenManager.getTokenData(), ms))
                 .thenCompose(beatmapset -> {
                     if (beatmapset == null) throw new ApiException(ErrorCode.NO_BEATMAPSET_FOUND);
 
@@ -305,17 +369,19 @@ public class ScoreController {
                     final BeatmapExtended beatmap = beatmaps.get(i - 1);
                     beatmap.setBeatmapset(beatmapset);
                     context.header("X-Beatmap-Id", String.valueOf(beatmap.getId()));
-                    return executor.enqueueAsync(() -> OsuAPI.getUserBeatmapScore(tokenManager.getTokenData(), u, beatmap.getId(), mod))
+                    return executor.enqueueAsync(() -> OsuApi.getUserBeatmapScore(tokenManager.getTokenData(), u, beatmap.getId(), mod))
                             .thenCompose(onlineScore -> {
                                 final List<ScoreRecord> stored = ScoreStore.getScoresForUsers(beatmap.getId(), List.of(u), ScoreStore.SortType.PP);
                                 if (onlineScore == null && stored.isEmpty()) {
                                     throw new ApiException(ErrorCode.NO_SCORE_FOUND);
                                 }
 
-                                stored.add(ScoreRecord.fromScore(onlineScore));
+                                if (onlineScore != null) {
+                                    stored.add(ScoreRecord.fromScore(onlineScore));
+                                }
 
                                 final ScoreRecord scoreRecord = stored.stream()
-                                        .max(Comparator.comparingDouble(ScoreRecord::pp))
+                                        .max(Comparator.comparing(ScoreRecord::pp, Comparator.nullsFirst(Comparator.naturalOrder())))
                                         .orElseThrow(() -> new ApiException(ErrorCode.NO_SCORE_FOUND));
 
                                 return router.getScore(scoreRecord.scoreId())
@@ -351,7 +417,7 @@ public class ScoreController {
         final int fetchLimit = scoreLookupFetchLimit(i, filters);
 
         return executor
-                .enqueueAsync(() -> OsuAPI.getUserScores(tokenManager.getTokenData(), u, type, fetchLimit))
+                .enqueueAsync(() -> OsuApi.getUserScores(tokenManager.getTokenData(), u, type, fetchLimit))
                 .thenApply(result -> {
                     ScoreStore.upsertScores(result);
                     List<Score> scores = new ArrayList<>(result);
@@ -379,7 +445,7 @@ public class ScoreController {
     public void randomScore(@NotNull Context context) {
         final long minRank = optionalLong(context, "min_rank", Long.MAX_VALUE);
         context.future(() ->
-                executor.enqueueAsync(() -> OsuAPI.getLatestPassedScores(tokenManager.getTokenData()))
+                executor.enqueueAsync(() -> OsuApi.getLatestPassedScores(tokenManager.getTokenData()))
                         .thenApply(scores -> {
                             WeightedRandom<Long> userIds = new WeightedRandom<>();
 
@@ -455,7 +521,7 @@ public class ScoreController {
                     .orElse(Map.of());
         }
         context.future(() ->
-                executor.enqueueAsync(() -> OsuAPI.getUserScores(tokenManager.getTokenData(), userId, ScoreType.BEST, 200))
+                executor.enqueueAsync(() -> OsuApi.getUserScores(tokenManager.getTokenData(), userId, ScoreType.BEST, 200))
                         .thenApply(scores -> {
                             ScoreStore.upsertScores(scores);
                             List<ScoreEntry> candidates = new ArrayList<>(scores.size());
@@ -535,7 +601,7 @@ public class ScoreController {
 
         return executor
                 .enqueueAsync(() ->
-                        OsuAPI.getUserScores(
+                        OsuApi.getUserScores(
                                 tokenManager.getTokenData(),
                                 userId,
                                 ScoreType.BEST,
@@ -579,9 +645,10 @@ public class ScoreController {
                         return findAvailableScore(userIds, minRank, weights, maxLimit);
                     }
 
-                    return executor.enqueueAsync(() -> OsuAPI.getUser(tokenManager.getTokenData(), userId))
+                    return executor.enqueueAsync(() -> OsuApi.getUser(tokenManager.getTokenData(), userId))
                             .thenCompose(user -> {
                                 if (user == null
+                                        || user.getStatistics() == null
                                         || user.getStatistics().getGlobalRank() == null
                                         || user.getStatistics().getGlobalRank() > minRank) {
                                     return findAvailableScore(userIds, minRank, weights, maxLimit);
@@ -612,7 +679,7 @@ public class ScoreController {
         for (ScoreEntry current : candidates) {
             try {
                 baseWeights.put(current, getWeight(current));
-            } catch (ParseException e) {
+            } catch (AnalyzeException | ParseException e) {
                 LOG.warn("Failed to parse beatmap with id {}", current.getScore().getBeatmapId(), e);
             }
         }
@@ -625,6 +692,9 @@ public class ScoreController {
                 .stream()
                 .max(Double::compareTo)
                 .get();
+        if (maxWeight <= 0) {
+            return Map.of();
+        }
 
         HashMap<ScoreEntry, Double> finalWeights = new HashMap<>();
 
@@ -650,11 +720,18 @@ public class ScoreController {
             finalWeights.put(entry.getKey(), finalWeight);
         }
 
+        if (finalWeights.isEmpty()) {
+            return Map.of();
+        }
+
         // Extra normalization to make the result more human-friendly, maybe...
         final double maxFinalWeight = finalWeights.values()
                 .stream()
                 .max(Double::compareTo)
-                .orElseThrow();
+                .orElse(0.0);
+        if (maxFinalWeight <= 0) {
+            return Map.of();
+        }
 
         for (var entry : finalWeights.entrySet()) {
             entry.setValue(entry.getValue() / maxFinalWeight);
@@ -663,23 +740,25 @@ public class ScoreController {
         return finalWeights;
     }
 
-    private double getWeight(ScoreEntry entry) throws ParseException {
-        final Long beatmapId = entry.getScore().getBeatmapId();
-        final OsuBeatmap osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(beatmapId));
-        final BeatmapAttributes difficultyAttribute = BeatmapAnalyzer.calculateDifficulty(osuBeatmap, entry.getScore().getMods());
-        final BeatmapPatternAnalysis patternAnalysis = BeatmapPatternAnalyzer.analyze(osuBeatmap, difficultyAttribute);
+    private double getWeight(ScoreEntry entry) throws ParseException, AnalyzeException {
+        Long beatmapId = entry.getScore().getBeatmapId();
+
+        var osuBeatmap = BeatmapParser.parseBeatmap(CacheService.getBeatmapPath(beatmapId));
+        var beatmapAttr = BeatmapAnalyzer.calculateDifficulty(osuBeatmap, entry.getScore().getMods());
+        var difficultyAttr = OsuParser.getBeatmapDiffAttr(osuBeatmap, entry.getScore().getMods());
+        var patternAnalysis = BeatmapPatternAnalyzer.analyze(osuBeatmap, beatmapAttr);
 
         double patternWeight = 0;
 
-        for (BeatmapPatternAnalysis.PatternScore type : patternAnalysis.types()) {
+        for (var type : patternAnalysis.types()) {
             patternWeight += (PATTERN_WEIGHTS.getOrDefault(type.type(), 10) * type.percentage());
         }
 
-        final double modWeightFactor = getModWeightFactor(entry);
-        final double attributeFactor = getAttributeFactor(difficultyAttribute);
-        final double bestIndexFactor = getBestIndexFactor(entry);
+        double modWeightFactor = getModWeightFactor(entry);
+        double attributeFactor = getAttributeFactor(difficultyAttr);
+        double bestIndexFactor = getBestIndexFactor(entry);
 
-        final double factor = 1 + bestIndexFactor + modWeightFactor + attributeFactor;
+        double factor = 1 + bestIndexFactor + modWeightFactor + attributeFactor;
 
         return (patternWeight * Math.max(0.1, factor));
     }
@@ -713,20 +792,19 @@ public class ScoreController {
         return factor;
     }
 
-    private double getAttributeFactor(BeatmapAttributes difficultyAttribute) {
+    private double getAttributeFactor(DifficultyAttributes diff) {
         double attributeFactor = 0.0;
 
-        // Precision...
-        attributeFactor += getCsFactor(difficultyAttribute.cs());
-
-        // Reading!
-        attributeFactor += getArFactor(difficultyAttribute.ar());
+        attributeFactor +=
+                diff.aimDifficulty() * 0.5
+                        + diff.speedDifficulty() * 1
+                        + diff.readingDifficulty() * 2.5;
 
         return attributeFactor;
     }
 
     public void removeScoreById(@NotNull Context ctx) {
-        final long scoreId = requirePathLong(ctx, "scoreId");
+        final long scoreId = requirePathScoreId(ctx, "scoreId");
         final Long user = optionalLong(ctx, "user", null);
 
         final ScoreRecord storedScore = ScoreStore.getScore(scoreId);
@@ -776,31 +854,40 @@ public class ScoreController {
         putResult(ctx, result);
     }
 
+    public record Attributes(DifficultyAttributes difficulty, PerformanceAttributes performance) {
+    }
+
+    public record ScoreComparison(Score score, String ppVersion, String ppDesc, Attributes current,
+                                  Attributes reworked) {
+    }
+
+//    public void getReplayInfo(@NotNull Context ctx) {
+//        final long scoreId = requirePathLong(ctx, "scoreId");
+//
+//        ctx.future(() -> executor.enqueueAsync(() -> OsuAPI.getScore(tokenManager.getTokenData(), scoreId))
+//                .thenCompose(score -> {
+//                    if (score.getHasReplay() == null || !score.getHasReplay()) {
+//                        throw new ApiException(ErrorCode.REPLAY_UNAVAILABLE);
+//                    }
+//                    return router.replayController.getReplayFuture(score.getId())
+//                            .thenApply(replayPath -> {
+//                                try {
+//                                    final OsuReplay osuReplay = ReplayParser.parseReplay(replayPath);
+//                                    osuReplay.replayInfo()
+//                                } catch (ParseException e) {
+//                                    throw new ApiException(ErrorCode.REPLAY_PARSE_FAILED);
+//                                }
+//                            });
+//                })
+//        );
+//    }
+
     private record ModSet(Set<String> acronyms) {
         public boolean has(Collection<String> acronyms) {
             return this.acronyms.containsAll(acronyms);
         }
 
         public boolean has(String acronyms) {
-            if (acronyms.length() % 2 != 0) {
-                throw new IllegalArgumentException("Invalid mod string: " + acronyms);
-            }
-
-            List<String> result = new ArrayList<>();
-
-            for (int i = 0; i < acronyms.length(); i += 2) {
-                result.add(acronyms.substring(i, i + 2));
-            }
-
-            return this.has(result);
-        }
-
-
-        public boolean is(Collection<String> acronyms) {
-            return this.acronyms.containsAll(acronyms) && this.acronyms.size() == acronyms.size();
-        }
-
-        public boolean is(String acronyms) {
             if (acronyms.length() % 2 != 0) {
                 throw new IllegalArgumentException("Invalid mod string: " + acronyms);
             }

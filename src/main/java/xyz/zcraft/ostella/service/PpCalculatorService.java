@@ -1,6 +1,8 @@
 package xyz.zcraft.ostella.service;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import lombok.Getter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -11,12 +13,10 @@ import xyz.zcraft.ostella.data.ProfileCalculation;
 import xyz.zcraft.osu.model.Mod;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.*;
 
 public class PpCalculatorService implements AutoCloseable {
     private static final Gson GSON = new Gson();
@@ -42,11 +42,25 @@ public class PpCalculatorService implements AutoCloseable {
         process.destroyForcibly();
     }
 
+    // The CLI uses percentages for scores, but performance breakdowns use PP.
+    private static void normalizeAccuracy(JsonObject score, String key) {
+        if (score.has(key) && !score.get(key).isJsonNull()) {
+            score.addProperty(key, score.get(key).getAsBigDecimal().movePointLeft(2));
+        }
+    }
+
+    public int getId() {
+        return config.id();
+    }
+
     public CompletableFuture<ProfileCalculation> enqueueProfileCalculation(long uid) {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 return calculateProfile(uid);
-            } catch (IOException | InterruptedException e) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(e);
+            } catch (IOException e) {
                 throw new RuntimeException(e);
             }
         }, executor);
@@ -59,7 +73,10 @@ public class PpCalculatorService implements AutoCloseable {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 return calculateSingleScore(beatmap, mods, combo, goods, mehs, misses, accuracy, largeTickMisses, sliderTailMisses);
-            } catch (IOException | InterruptedException e) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(e);
+            } catch (IOException e) {
                 throw new RuntimeException(e);
             }
         }, executor);
@@ -68,7 +85,7 @@ public class PpCalculatorService implements AutoCloseable {
     public ProfileCalculation calculateProfile(long uid) throws IOException, InterruptedException {
         LOG.info("Starting PP recalculation for user {} on version {}", uid, name);
 
-        var command = new ArrayList<>(Arrays.stream(config.cmd().split(" ")).toList());
+        var command = new ArrayList<>(Arrays.stream(config.cmd().trim().split("\\s+")).filter(s -> !s.isEmpty()).toList());
 
         command.addAll(List.of(
                 "profile", String.valueOf(uid),
@@ -90,8 +107,15 @@ public class PpCalculatorService implements AutoCloseable {
 
         final String outputRaw;
         try (var is = process.getInputStream()) {
-            outputRaw = new String(is.readAllBytes());
-            process.waitFor();
+            outputRaw = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+            if (!process.waitFor(5, TimeUnit.MINUTES)) {
+                stopProcess(process);
+                throw new IOException("PP calculator timed out");
+            }
+            if (process.exitValue() != 0) {
+                throw new IOException("PP calculator exited with code " + process.exitValue() + ": "
+                        + outputRaw.substring(0, Math.min(outputRaw.length(), 200)));
+            }
         } finally {
             synchronized (this) {
                 if (process.isAlive()) stopProcess(process);
@@ -100,12 +124,18 @@ public class PpCalculatorService implements AutoCloseable {
         }
 
         if (!outputRaw.contains("{")) {
-            throw new RuntimeException("Error running calculation");
+            throw new RuntimeException("Unexpected output: " + outputRaw.substring(0, Math.min(outputRaw.length(), 100)));
         }
 
         var output = outputRaw.substring(outputRaw.indexOf("{"));
 
-        final ProfileCalculation profileCalculation = GSON.fromJson(output, ProfileCalculation.class);
+        JsonObject profile = JsonParser.parseString(output).getAsJsonObject();
+        if (profile.has("Scores") && profile.get("Scores").isJsonArray()) {
+            for (var score : profile.getAsJsonArray("Scores")) {
+                normalizeAccuracy(score.getAsJsonObject(), "Accuracy");
+            }
+        }
+        final ProfileCalculation profileCalculation = GSON.fromJson(profile, ProfileCalculation.class);
 
         LOG.info("Calculation completed for user {} with {} scores", uid, profileCalculation.scores().size());
 
@@ -118,15 +148,14 @@ public class PpCalculatorService implements AutoCloseable {
     ) throws IOException, InterruptedException {
         LOG.info("Starting PP recalculation for score on beatmap {} on version {}", beatmap.getFileName().toString(), name);
 
-        var command = new ArrayList<>(Arrays.stream(config.cmd().split(" ")).toList());
+        var command = new ArrayList<>(Arrays.stream(config.cmd().trim().split("\\s+")).filter(s -> !s.isEmpty()).toList());
 
         command.addAll(List.of(
-                "simulate", "osu",
+                "simulate", "osu", beatmap.toAbsolutePath().toString(),
                 "--mehs", String.valueOf(mehs),
                 "--goods", String.valueOf(goods),
                 "--misses", String.valueOf(misses),
-                "--misses", String.valueOf(misses),
-                "--accuracy", String.valueOf(accuracy),
+                "--accuracy", String.valueOf(accuracy * 100),
                 "--combo", String.valueOf(combo),
                 "--large-tick-misses", String.valueOf(largeTickMisses),
                 "--slider-tail-misses", String.valueOf(sliderTailMisses),
@@ -156,8 +185,15 @@ public class PpCalculatorService implements AutoCloseable {
 
         final String outputRaw;
         try (var is = process.getInputStream()) {
-            outputRaw = new String(is.readAllBytes());
-            process.waitFor();
+            outputRaw = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+            if (!process.waitFor(5, TimeUnit.MINUTES)) {
+                stopProcess(process);
+                throw new IOException("PP calculator timed out");
+            }
+            if (process.exitValue() != 0) {
+                throw new IOException("PP calculator exited with code " + process.exitValue() + ": "
+                        + outputRaw.substring(0, Math.min(outputRaw.length(), 200)));
+            }
         } finally {
             synchronized (this) {
                 if (process.isAlive()) stopProcess(process);
@@ -166,14 +202,27 @@ public class PpCalculatorService implements AutoCloseable {
         }
 
         if (!outputRaw.contains("{")) {
-            throw new RuntimeException("Error running calculation");
+            throw new RuntimeException("Unexpected output: " + outputRaw.substring(0, Math.min(outputRaw.length(), 100)));
         }
 
         var output = outputRaw.substring(outputRaw.indexOf("{"));
 
-        final CalculatedSingleScore calc = GSON.fromJson(output, CalculatedSingleScore.class);
+        JsonObject result = JsonParser.parseString(output).getAsJsonObject();
+        if (result.has("score") && result.get("score").isJsonObject()) {
+            normalizeAccuracy(result.getAsJsonObject("score"), "accuracy");
+        }
+        // Optional CLI estimates can be null, while osuParser records use primitive doubles.
+        for (String key : List.of("performance_attributes", "difficulty_attributes")) {
+            if (result.has(key) && result.get(key).isJsonObject()) {
+                result.getAsJsonObject(key).entrySet().removeIf(entry -> entry.getValue().isJsonNull());
+            }
+        }
+        final CalculatedSingleScore calc = GSON.fromJson(result, CalculatedSingleScore.class);
 
-        LOG.info("Calculation completed on beatmap {}", calc.score().beatmapId());
+        if (calc.score() == null || calc.performanceAttributes() == null || calc.difficultyAttributes() == null) {
+            throw new IOException("Incomplete score calculation result");
+        }
+        LOG.info("Calculation completed on beatmap {}", beatmap.getFileName());
 
         return calc;
     }

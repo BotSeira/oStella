@@ -2,7 +2,7 @@ package xyz.zcraft.ostella.db;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
-import xyz.zcraft.ostella.data.ScoreRecord;
+import xyz.zcraft.ostella.data.score.ScoreRecord;
 import xyz.zcraft.ostella.network.Router;
 import xyz.zcraft.ostella.service.CacheService;
 import xyz.zcraft.osu.model.Mod;
