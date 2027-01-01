@@ -496,9 +496,21 @@ public class OsuApi {
     }
 
     public static List<Beatmapset> searchBeatmapset(TokenData tokenData, String queryString) {
-        LOG.debug("Fetching beatmapsets for query {}", queryString);
+        return searchBeatmapset(tokenData, queryString, null, null);
+    }
+
+    public static List<Beatmapset> searchBeatmapset(TokenData tokenData, String queryString, String status, String sort) {
+        LOG.debug("Fetching beatmapsets for query {} status={} sort={}", queryString, status, sort);
         try {
-            final var request = newRequestBuilder(tokenData, "/beatmapsets/search?m=0&q=" + URLEncoder.encode(queryString, StandardCharsets.UTF_8))
+            StringBuilder endpoint = new StringBuilder("/beatmapsets/search?m=0&q=")
+                    .append(URLEncoder.encode(queryString, StandardCharsets.UTF_8));
+            if (status != null && !status.isBlank() && !"leaderboard".equalsIgnoreCase(status)) {
+                endpoint.append("&s=").append(URLEncoder.encode(status, StandardCharsets.UTF_8));
+            }
+            if (sort != null && !sort.isBlank()) {
+                endpoint.append("&sort=").append(URLEncoder.encode(sort, StandardCharsets.UTF_8));
+            }
+            final var request = newRequestBuilder(tokenData, endpoint.toString())
                     .GET()
                     .build();
 

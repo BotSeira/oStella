@@ -25,10 +25,7 @@ import xyz.zcraft.osu.model.Beatmapset;
 
 import java.io.IOException;
 import java.net.URI;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Objects;
+import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
@@ -38,6 +35,15 @@ import static xyz.zcraft.ostella.util.RequestUtil.*;
 public class BeatmapsetController implements AutoCloseable {
     private static final Gson GSON = new Gson();
     private static final Logger LOG = LogManager.getLogger(BeatmapsetController.class);
+    private static final Set<String> SEARCH_STATUSES = Set.of(
+            "any", "leaderboard", "ranked", "qualified", "loved", "pending", "wip", "graveyard"
+    );
+    private static final Set<String> SEARCH_SORTS = Set.of(
+            "relevance_desc", "title_desc", "title_asc", "artist_desc", "artist_asc",
+            "difficulty_desc", "difficulty_asc", "ranked_desc", "ranked_asc",
+            "rating_desc", "rating_asc", "plays_desc", "plays_asc",
+            "favourites_desc", "favourites_asc", "updated_desc", "updated_asc"
+    );
     public final RenderService renderer;
     public final AsyncService executor;
     public final TokenManager tokenManager;
@@ -281,10 +287,24 @@ public class BeatmapsetController implements AutoCloseable {
                 }));
     }
 
+    private static String normalizeSearchOption(String value, Set<String> allowed, String name) {
+        if (value == null || value.isBlank()) return null;
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
+        if (!allowed.contains(normalized)) {
+            throw new ApiException(ErrorCode.ILLEGAL_ARGUMENT, "Invalid " + name + ": " + value);
+        }
+        return normalized;
+    }
+
     public void searchBeatmapset(@NotNull Context context) {
         final String query = requireString(context, "q");
+        final String rawStatus = context.queryParam("status") != null
+                ? context.queryParam("status")
+                : context.queryParam("s");
+        final String status = normalizeSearchOption(rawStatus, SEARCH_STATUSES, "status");
+        final String sort = normalizeSearchOption(context.queryParam("sort"), SEARCH_SORTS, "sort");
 
-        context.future(() -> executor.enqueueAsync(() -> OsuApi.searchBeatmapset(tokenManager.getTokenData(), query))
+        context.future(() -> executor.enqueueAsync(() -> OsuApi.searchBeatmapset(tokenManager.getTokenData(), query, status, sort))
                 .thenApply(result -> {
                     SetMetaStore.upsertBeatmapset(result);
                     if (result == null || result.isEmpty()) throw new ApiException(ErrorCode.NO_BEATMAPSET_FOUND);

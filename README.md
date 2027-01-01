@@ -124,13 +124,13 @@ the player credential must not replace the oStella service header.
 
 ### Beatmapsets
 
-| Method | Path                                   | Purpose                  | Params / POST Body                                        | Response |
-|--------|----------------------------------------|--------------------------|-----------------------------------------------------------|----------|
-| GET    | `/beatmapsets/lookup`                  | Resolve beatmapset IDs   | See section below                                         | JSON     |
-| GET    | `/beatmapsets/search`                  | Search beatmapsets       | `q` (search keyword)                                      | JSON     |
-| POST   | `/beatmapsets/search/batch`            | Match cached ranked sets | `{"queries":[{"title":"Song","artist":"Artist"},"Song"]}` | JSON     |
-| GET    | `/beatmapsets/{beatmapsetId}`          | Beatmapset card image    | path `beatmapsetId`                                       | PNG      |
-| GET    | `/beatmapsets/{beatmapsetId}/download` | Download beatmapset      | path `beatmapsetId`                                       | OSZ      |
+| Method | Path                                   | Purpose                  | Params / POST Body                                                                                                                           | Response |
+|--------|----------------------------------------|--------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|----------|
+| GET    | `/beatmapsets/lookup`                  | Resolve beatmapset IDs   | See section below                                                                                                                            | JSON     |
+| GET    | `/beatmapsets/search`                  | Search beatmapsets       | `q` (search keyword), optional `status` (`s`: `any`/`leaderboard`/`ranked`/`qualified`/`loved`/`pending`/`wip`/`graveyard`), optional `sort` | JSON     |
+| POST   | `/beatmapsets/search/batch`            | Match cached ranked sets | `{"queries":[{"title":"Song","artist":"Artist"},"Song"]}`                                                                                    | JSON     |
+| GET    | `/beatmapsets/{beatmapsetId}`          | Beatmapset card image    | path `beatmapsetId`                                                                                                                          | PNG      |
+| GET    | `/beatmapsets/{beatmapsetId}/download` | Download beatmapset      | path `beatmapsetId`                                                                                                                          | OSZ      |
 
 #### Local music matching
 
