@@ -26,16 +26,14 @@ import xyz.zcraft.ostella.util.Scores;
 import xyz.zcraft.ostella.util.TokenManager;
 import xyz.zcraft.ostella.util.WeightedRandom;
 import xyz.zcraft.osu.model.*;
-import xyz.zcraft.osu.parser.BeatmapAnalyzer;
-import xyz.zcraft.osu.parser.BeatmapParser;
-import xyz.zcraft.osu.parser.BeatmapPatternAnalyzer;
-import xyz.zcraft.osu.parser.OsuParser;
+import xyz.zcraft.osu.parser.*;
 import xyz.zcraft.osu.parser.data.MapConditions;
 import xyz.zcraft.osu.parser.data.PerformanceAttributes;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapPatternAnalysis;
 import xyz.zcraft.osu.parser.data.beatmap.BeatmapSpecs;
 import xyz.zcraft.osu.parser.data.beatmap.DifficultyAttributes;
 import xyz.zcraft.osu.parser.data.beatmap.OsuBeatmap;
+import xyz.zcraft.osu.parser.data.replay.OsuReplay;
 import xyz.zcraft.osu.parser.exception.AnalyzeException;
 import xyz.zcraft.osu.parser.exception.ParseException;
 
@@ -861,26 +859,27 @@ public class ScoreController {
                                   Attributes reworked) {
     }
 
-//    public void getReplayInfo(@NotNull Context ctx) {
-//        final long scoreId = requirePathLong(ctx, "scoreId");
-//
-//        ctx.future(() -> executor.enqueueAsync(() -> OsuAPI.getScore(tokenManager.getTokenData(), scoreId))
-//                .thenCompose(score -> {
-//                    if (score.getHasReplay() == null || !score.getHasReplay()) {
-//                        throw new ApiException(ErrorCode.REPLAY_UNAVAILABLE);
-//                    }
-//                    return router.replayController.getReplayFuture(score.getId())
-//                            .thenApply(replayPath -> {
-//                                try {
-//                                    final OsuReplay osuReplay = ReplayParser.parseReplay(replayPath);
-//                                    osuReplay.replayInfo()
-//                                } catch (ParseException e) {
-//                                    throw new ApiException(ErrorCode.REPLAY_PARSE_FAILED);
-//                                }
-//                            });
-//                })
-//        );
-//    }
+    public void getReplayInfo(@NotNull Context ctx) {
+        final long scoreId = requirePathLong(ctx, "scoreId");
+
+        ctx.future(() -> executor.enqueueAsync(() -> OsuApi.getScore(tokenManager.getTokenData(), scoreId))
+                .thenCompose(score -> {
+                    if (score.getHasReplay() == null || !score.getHasReplay()) {
+                        throw new ApiException(ErrorCode.REPLAY_UNAVAILABLE);
+                    }
+                    return router.replayController.getReplayFuture(score.getId())
+                            .thenApply(replayPath -> {
+                                try {
+                                    final OsuReplay osuReplay = ReplayParser.parseReplay(replayPath);
+                                    return osuReplay.replayInfo();
+                                } catch (ParseException e) {
+                                    throw new ApiException(ErrorCode.REPLAY_PARSE_FAILED);
+                                }
+                            });
+                })
+                .thenAccept(ri -> putResult(ctx, ri))
+        );
+    }
 
     private record ModSet(Set<String> acronyms) {
         public boolean has(Collection<String> acronyms) {
